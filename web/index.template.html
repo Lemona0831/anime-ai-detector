@@ -306,6 +306,12 @@ body.ux{min-height:100vh}
 @media (max-width:480px){.ev{grid-template-columns:84px 1fr;}.evn{grid-column:1/-1;text-align:left;min-width:0;margin-top:-4px}}
 .aid{margin:10px 0 0;font-size:12.5px;color:var(--ux-ink-2)}
 .aid b{color:var(--ux-ink)}
+.about>.note{margin:10px 2px 0;max-width:none}
+.tech{margin-top:12px}
+.tech summary{cursor:pointer;padding:12px 0;font-size:13.5px;font-weight:700;color:var(--ux-ink-2);list-style:none}
+.tech summary::-webkit-details-marker{display:none}
+.tech summary::before{content:"▸";display:inline-block;margin-right:8px;transition:transform .2s}
+.tech[open] summary::before{transform:rotate(90deg)}
 </style>
 </head>
 <body class="ux">
@@ -404,23 +410,32 @@ body.ux{min-height:100vh}
         <span class="u060-tag n" aria-hidden="true"><svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="3.2" fill="currentColor"/></svg>히트맵</span>
         <div class="u060-cap" aria-hidden="true"><span><small>밝을수록 AI 쪽에 가까운 부분</small><b>판단 근거</b></span><em>원본 50 · 히트맵 50</em></div>
       </div>
-      <p class="note">그림을 14×14 픽셀 조각 256개로 나누고, 조각마다 CLIP 중간 층 특징을 분류기의 ‘AI 방향’으로 투영해 히트맵을 그렸어요. 같은 그림 안에서 AI 쪽에 더 가까운 곳일수록 밝게 보여요. 밝다고 해서 그 자리에 꼭 AI 흔적이 있다는 뜻은 아니에요.</p>
+      <p class="note">밝은 곳일수록 이 그림 안에서 판별기가 ‘AI 그림 같다’고 더 강하게 본 부분이에요. 다만 밝다고 해서 그 자리에 꼭 AI 흔적이 있다는 뜻은 아니에요. 큰 그림은 가운데 정사각형 부분만 봐요.</p>
     </div>
   </section>
 
-  <section class="about" aria-label="모델 정보">
+  <section class="about" aria-label="이 판별기에 대해">
     <h2 class="sec">이 판별기에 대해</h2>
     <div class="grid">
-      <div class="card st"><b>{{AUC}}</b><small>시험 세트 AUC · 1에 가까울수록 잘 구별해요</small></div>
-      <div class="card st"><b>{{FP}}</b><small>사람 그림을 ‘AI일 가능성 높음’으로 잘못 본 비율</small></div>
+      <div class="card st"><b>{{AUC}}</b><small>구별 능력 점수 · 1점 만점이고, 0.5는 동전 던지기와 같은 수준이에요</small></div>
+      <div class="card st"><b>{{FP}}</b><small>사람이 그린 그림을 ‘AI일 가능성 높음’으로 잘못 본 비율</small></div>
       <div class="card st"><b>{{FN}}</b><small>AI 그림을 ‘사람일 가능성 높음’으로 잘못 본 비율</small></div>
-      <div class="card st"><b>{{TP}}</b><small>AI 그림을 ‘AI일 가능성 높음’으로 맞힌 비율</small></div>
+      <div class="card st"><b>{{TP}}</b><small>AI 그림을 ‘AI일 가능성 높음’으로 제대로 찾은 비율</small></div>
     </div>
+    <p class="note">위 숫자는 판별기가 배울 때 보지 않은 그림 {{NTEST}}장(사람 그림 {{NHUM}}장, AI 그림 {{NAI}}장)으로 시험해서 얻은 결과예요.</p>
     <div class="card txt">
-      <p><b>어떻게 판단하나요?</b> 미리 학습된 CLIP ViT-L/14에서 12·16·20·24번째 층 특징을 꺼내 이어 붙이고, 그 위에 로지스틱 회귀 하나만 학습했어요. CLIP 가중치는 그대로 두었어요. 학습에는 사람 그림과 SD·SDXL·FLUX.1로 만든 그림을 썼고, AI 그림에는 처음부터 생성한 것과 일부만 고친 것이 섞여 있어요.</p>
-      <p><b>세 구간은 어떻게 정했나요?</b> 검증 세트에서 사람 그림 가운데 5%만 넘는 점수를 ‘AI일 가능성 높음’ 기준선으로 잡았어요. AI 그림 가운데 5%만 못 미치는 점수는 ‘사람일 가능성 높음’ 기준선으로 잡았어요. 두 기준선 사이는 어느 쪽이라고 하기 어려워서 ‘판단 보류’로 남겨 둬요.</p>
+      <p><b>어떻게 판단하나요?</b> 사람 그림과 AI 그림을 1만 장 넘게 보여 주면서, 두 그림의 차이를 구별하도록 가르쳤어요. 그림을 넣으면 ‘AI 그림 같은 정도’를 점수로 매기고, 그 점수가 어느 구간에 들어가는지로 결과를 알려 줘요. 그림을 보는 눈으로는 이미 수많은 이미지를 보고 배운 공개 AI 모델(CLIP)을 빌려 썼어요.</p>
+      <p><b>세 구간은 어떻게 나눴나요?</b> 미리 따로 떼어 둔 그림으로 기준선을 정했어요. 사람이 그린 그림 100장 중 95장은 ‘AI일 가능성 높음’에 들어가지 않도록, AI 그림 100장 중 95장은 ‘사람일 가능성 높음’에 들어가지 않도록 선을 그었어요. 두 선 사이는 사람 그림과 AI 그림이 섞여 있어서 ‘판단 보류’로 남겨 둬요.</p>
+      <p><b>어떤 AI 그림을 배웠나요?</b> Stable Diffusion(SD·SDXL)과 FLUX.1로 만든 애니메이션풍 그림이에요. 처음부터 AI로 만든 그림과, 사람 그림의 일부만 AI로 고친 그림이 섞여 있어요.</p>
       <p><b>한계</b> {{LIMIT}} 이 판별기는 참고용 보조 도구예요. 누군가의 그림을 AI 그림이라고 단정하는 근거로 쓰지 말아 주세요.</p>
     </div>
+    <details class="card txt tech">
+      <summary>기술 설명 (보고서·개발자용)</summary>
+      <p><b>모델</b> 미리 학습된 CLIP ViT-L/14에서 12·16·20·24번째 층 특징을 꺼내 이어 붙이고, 그 위에 로지스틱 회귀 하나만 학습했어요. CLIP 가중치는 그대로 두었어요. 브라우저에서 돌리려고 ONNX로 바꾸고 int8로 줄였으며, 위 숫자와 기준선은 모두 이 int8 모델로 직접 잰 값이에요.</p>
+      <p><b>기준선</b> 검증 세트에서 사람 그림 점수의 상위 5% 지점을 ‘AI일 가능성 높음’ 기준선으로, AI 그림 점수의 하위 5% 지점을 ‘사람일 가능성 높음’ 기준선으로 잡았어요. ‘AI 그림일 확률’은 시험 세트에서 같은 구간에 들어온 AI·사람 그림 비율로, 두 그림이 반반이라고 가정해 계산해요.</p>
+      <p><b>전처리</b> 투명한 부분은 흰 배경으로 채우고, 짧은 변을 256으로 줄인 뒤 가운데 224×224를 잘라 JPEG 품질 90으로 저장해요. 그래서 큰 그림은 가운데 정사각형만 봐요.</p>
+      <p><b>히트맵</b> 그림을 14×14 픽셀 조각 256개로 나누고, 조각마다 CLIP 중간 층 특징을 분류기의 ‘AI 방향’으로 투영한 값이에요.</p>
+    </details>
   </section>
 </main>
 <footer class="ft">인공지능 기말 프로젝트 · UI 요소: <a href="https://lucianlabs.dev/uxui-prompt/" target="_blank" rel="noopener">Lucian UX/UI Prompt</a> (MIT 라이선스)</footer>
