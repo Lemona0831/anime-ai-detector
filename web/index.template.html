@@ -646,7 +646,7 @@ if (typeof module !== 'undefined') module.exports = pilResizeBicubic;
       row.querySelector('.evn').innerHTML = (f * 100).toFixed(1) + '% <small>(' + fmtN(st.n) + '장 중 ' + fmtN(cnt) + '장)</small>';
     });
     var pa = STATS.ai[z], ph = STATS.human[z], post = pa + ph > 0 ? pa / (pa + ph) : 0.5;
-    document.getElementById('evx').textContent = 'AI 그림과 사람 그림이 반반 섞여 있다고 하면, 이 구간에 들어온 그림의 ' + Math.round(post * 100) + '%가 AI 그림이에요. 실제 비율이 다르면 이 값도 달라져요. 처음 보는 생성기는 NovelAI로 만든 그림 ' + (STATS.novelai ? fmtN(STATS.novelai.n) + '장' : '') + '으로 잰 값이에요.';
+    document.getElementById('evx').textContent = 'AI 그림과 사람 그림이 반반 섞여 있다고 하면, 이 구간에 들어온 그림의 ' + Math.round(post * 100) + '%가 AI 그림이에요. 실제 비율이 다르면 이 값도 달라져요.' + (STATS.novelai ? ' 처음 보는 생성기는 NovelAI로 만든 그림 ' + fmtN(STATS.novelai.n) + '장으로 잰 값이에요.' : '');
     return post;
   }
   function showResult(r, name) {
