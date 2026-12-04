@@ -225,6 +225,7 @@
 .u060-cap b{font-size:20px;font-weight:850;letter-spacing:-.04em}
 .u060-cap small{display:block;font-size:12px;font-weight:700;opacity:.85}
 .u060-cap em{font-style:normal;font-size:13px;font-weight:800;font-variant-numeric:tabular-nums}
+.u060-cap>span{max-width:46%}
 
 /* 페이지 레이아웃 (이 앱 전용). 색은 모두 --ux-* 토큰을 씀 */
 html,body{margin:0;background:var(--ux-page)}
@@ -344,14 +345,14 @@ body.ux{min-height:100vh}
       <div class="u454-c">
         <i class="u454-tr" aria-hidden="true"><i></i></i>
         <ol class="u454-l" aria-label="분석 단계">
-          <li class="u454-s" data-s="wait"><span class="u454-ic" aria-hidden="true"><i class="u454-d"></i><i class="u454-sp"></i><span class="u454-ck"><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></span></span><span class="u454-t">그림 받기</span><span class="u454-m"></span></li>
-          <li class="u454-s" data-s="wait"><span class="u454-ic" aria-hidden="true"><i class="u454-d"></i><i class="u454-sp"></i><span class="u454-ck"><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></span></span><span class="u454-t">학습 때와 같은 전처리</span><span class="u454-m">224×224</span></li>
-          <li class="u454-s" data-s="wait"><span class="u454-ic" aria-hidden="true"><i class="u454-d"></i><i class="u454-sp"></i><span class="u454-ck"><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></span></span><span class="u454-t">CLIP 특징 읽기</span><span class="u454-m">4개 층</span></li>
-          <li class="u454-s" data-s="wait"><span class="u454-ic" aria-hidden="true"><i class="u454-d"></i><i class="u454-sp"></i><span class="u454-ck"><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></span></span><span class="u454-t">판정·히트맵</span><span class="u454-m"></span></li>
+          <li class="u454-s" data-s="wait"><span class="u454-ic" aria-hidden="true"><i class="u454-d"></i><i class="u454-sp"></i><span class="u454-ck"><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></span></span><span class="u454-t">그림 불러오기</span><span class="u454-m"></span></li>
+          <li class="u454-s" data-s="wait"><span class="u454-ic" aria-hidden="true"><i class="u454-d"></i><i class="u454-sp"></i><span class="u454-ck"><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></span></span><span class="u454-t">학습 때와 똑같이 전처리</span><span class="u454-m">224×224</span></li>
+          <li class="u454-s" data-s="wait"><span class="u454-ic" aria-hidden="true"><i class="u454-d"></i><i class="u454-sp"></i><span class="u454-ck"><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></span></span><span class="u454-t">CLIP 특징 추출</span><span class="u454-m">4개 층</span></li>
+          <li class="u454-s" data-s="wait"><span class="u454-ic" aria-hidden="true"><i class="u454-d"></i><i class="u454-sp"></i><span class="u454-ck"><svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg></span></span><span class="u454-t">판정하고 히트맵 그리기</span><span class="u454-m"></span></li>
         </ol>
         <div class="u454-f">
           <span class="u454-fi" aria-hidden="true"><i class="u454-pu"></i><svg class="u454-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.2"/><path d="m8 12.3 2.8 2.8L16.2 9.6"/></svg></span>
-          <span class="u454-fx"><span class="u454-fw"><b>그림을 기다리는 중</b><small class="u454-el"></small></span><span class="u454-fd" aria-hidden="true"><b>완료</b><small class="u454-tot"></small></span></span>
+          <span class="u454-fx"><span class="u454-fw"><b>대기 중</b><small class="u454-el"></small></span><span class="u454-fd" aria-hidden="true"><b>완료</b><small class="u454-tot"></small></span></span>
           <button type="button" class="u454-re" aria-label="같은 그림 다시 분석" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v3.8h3.8"/></svg></button>
         </div>
       </div>
@@ -366,33 +367,33 @@ body.ux{min-height:100vh}
       <div class="empty" id="empty">
         <span class="empty-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg></span>
         <b>아직 올린 그림이 없어요</b>
-        <small>왼쪽에 그림을 올리면 여기에 판정과 근거 히트맵이 나와요</small>
+        <small>왼쪽에 그림을 올리면 여기에 결과와 히트맵이 나와요</small>
       </div>
       <div class="out" id="out" hidden>
         <div class="verdict">
           <span class="badge" id="badge"></span>
-          <div class="num"><b id="pct">0</b><small id="pctLab">AI 그림일 확률 (AI·사람 반반일 때)</small></div>
+          <div class="num"><b id="pct">0</b><small id="pctLab">AI 그림일 확률 · AI와 사람 그림이 반반이라고 가정, 시험 세트 기준</small></div>
         </div>
         <p class="why" id="why"></p>
         <div class="zbar" aria-hidden="true">
           <div class="ztrack"><i class="zh"></i><i class="zm"></i><i class="za"></i></div>
           <span class="zmark" id="zmark"><i></i></span>
-          <div class="zlab"><span>사람 가능성 높음</span><span>판단 보류</span><span>AI 가능성 높음</span></div>
+          <div class="zlab"><span>사람일 가능성 높음</span><span>판단 보류</span><span>AI일 가능성 높음</span></div>
         </div>
         <div class="evid" id="evid" hidden>
-          <h3>이 구간에 들어온 그림 (시험 세트, 학습에 안 쓴 그림)</h3>
+          <h3>이 구간에 들어온 시험 세트 그림 (학습에 쓰지 않은 그림)</h3>
           <div class="ev" data-k="human"><span class="evl">사람 그림</span><span class="evb"><i></i></span><span class="evn"></span></div>
           <div class="ev" data-k="ai"><span class="evl">AI 그림</span><span class="evb"><i></i></span><span class="evn"></span></div>
-          <div class="ev" data-k="novelai"><span class="evl">처음 보는 생성기</span><span class="evb"><i></i></span><span class="evn"></span></div>
+          <div class="ev" data-k="novelai"><span class="evl">학습에 없던 생성기</span><span class="evb"><i></i></span><span class="evn"></span></div>
           <p class="evx" id="evx"></p>
         </div>
         <p class="meta" id="meta"></p>
-        <p class="aid">이 결과는 판정이 아니라 <b>참고 자료</b>예요. 위의 오판 비율을 함께 보고 판단해 주세요.</p>
+        <p class="aid">이 결과는 <b>참고용</b>이에요. 위에 나온 오판 비율도 함께 보고 판단해 주세요.</p>
       </div>
     </div>
 
     <div class="cmp-wrap" id="cmpWrap" hidden>
-      <h3 class="sub">어디를 보고 판단했나</h3>
+      <h3 class="sub">어디를 보고 판단했을까</h3>
       <!-- Lucian UX/UI Prompt #060 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#060 -->
       <div class="ux u060" id="cmp" tabindex="0" role="slider" aria-label="원본과 히트맵 비교, 히트맵 쪽 비율" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
         <div class="u060-l u060-day" aria-hidden="true"><img alt="" id="imgA"></div>
@@ -401,28 +402,28 @@ body.ux{min-height:100vh}
         <span class="u060-hd" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 6l-5 6 5 6M15 6l5 6-5 6"/></svg></span>
         <span class="u060-tag d" aria-hidden="true"><svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="3.2" fill="currentColor"/></svg>원본</span>
         <span class="u060-tag n" aria-hidden="true"><svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="3.2" fill="currentColor"/></svg>히트맵</span>
-        <div class="u060-cap" aria-hidden="true"><span><small>밝을수록 AI 쪽으로 기운 부분</small><b>판단 근거</b></span><em>원본 50 · 히트맵 50</em></div>
+        <div class="u060-cap" aria-hidden="true"><span><small>밝을수록 AI 쪽에 가까운 부분</small><b>판단 근거</b></span><em>원본 50 · 히트맵 50</em></div>
       </div>
-      <p class="note">히트맵은 그림의 각 부분(14×14 픽셀 조각 256개)의 CLIP 중간 층 특징을 분류기의 ‘AI 방향’으로 투영한 값이에요. 이 그림 안에서 상대적으로 AI 쪽으로 기운 곳이 밝게 보여요. 밝다고 그곳이 꼭 AI 흔적이라는 뜻은 아니에요.</p>
+      <p class="note">그림을 14×14 픽셀 조각 256개로 나누고, 조각마다 CLIP 중간 층 특징을 분류기의 ‘AI 방향’으로 투영해 히트맵을 그렸어요. 같은 그림 안에서 AI 쪽에 더 가까운 곳일수록 밝게 보여요. 밝다고 해서 그 자리에 꼭 AI 흔적이 있다는 뜻은 아니에요.</p>
     </div>
   </section>
 
   <section class="about" aria-label="모델 정보">
     <h2 class="sec">이 판별기에 대해</h2>
     <div class="grid">
-      <div class="card st"><b>{{AUC}}</b><small>시험 세트 AUC (1에 가까울수록 잘 가림)</small></div>
-      <div class="card st"><b>{{FP}}</b><small>사람 그림을 ‘AI 가능성 높음’으로 잘못 본 비율</small></div>
-      <div class="card st"><b>{{FN}}</b><small>AI 그림을 ‘사람 가능성 높음’으로 잘못 본 비율</small></div>
-      <div class="card st"><b>{{TP}}</b><small>AI 그림을 ‘AI 가능성 높음’으로 맞힌 비율</small></div>
+      <div class="card st"><b>{{AUC}}</b><small>시험 세트 AUC · 1에 가까울수록 잘 구별해요</small></div>
+      <div class="card st"><b>{{FP}}</b><small>사람 그림을 ‘AI일 가능성 높음’으로 잘못 본 비율</small></div>
+      <div class="card st"><b>{{FN}}</b><small>AI 그림을 ‘사람일 가능성 높음’으로 잘못 본 비율</small></div>
+      <div class="card st"><b>{{TP}}</b><small>AI 그림을 ‘AI일 가능성 높음’으로 맞힌 비율</small></div>
     </div>
     <div class="card txt">
-      <p><b>어떻게 판단하나요?</b> 미리 학습된 CLIP ViT-L/14 모델(가중치 고정)의 12·16·20·24번째 층 특징을 이어 붙이고, 그 위에 로지스틱 회귀 하나를 학습했어요. 학습 데이터는 사람 그림과 SD·SDXL·FLUX.1로 만든 그림(전체 생성·부분 수정)이에요.</p>
-      <p><b>세 구간은 어떻게 정했나요?</b> 검증 세트에서 사람 그림의 5%만 넘는 점수를 ‘AI 가능성 높음’ 기준으로, AI 그림의 5%만 밑도는 점수를 ‘사람 가능성 높음’ 기준으로 정했어요. 그 사이는 확신하기 어려워 ‘판단 보류’로 둬요.</p>
-      <p><b>한계</b> {{LIMIT}} 결과는 참고용 보조 도구예요. 누군가의 그림을 AI라고 단정하는 근거로 쓰지 마세요.</p>
+      <p><b>어떻게 판단하나요?</b> 미리 학습된 CLIP ViT-L/14에서 12·16·20·24번째 층 특징을 꺼내 이어 붙이고, 그 위에 로지스틱 회귀 하나만 학습했어요. CLIP 가중치는 그대로 두었어요. 학습에는 사람 그림과 SD·SDXL·FLUX.1로 만든 그림을 썼고, AI 그림에는 처음부터 생성한 것과 일부만 고친 것이 섞여 있어요.</p>
+      <p><b>세 구간은 어떻게 정했나요?</b> 검증 세트에서 사람 그림 가운데 5%만 넘는 점수를 ‘AI일 가능성 높음’ 기준선으로 잡았어요. AI 그림 가운데 5%만 못 미치는 점수는 ‘사람일 가능성 높음’ 기준선으로 잡았어요. 두 기준선 사이는 어느 쪽이라고 하기 어려워서 ‘판단 보류’로 남겨 둬요.</p>
+      <p><b>한계</b> {{LIMIT}} 이 판별기는 참고용 보조 도구예요. 누군가의 그림을 AI 그림이라고 단정하는 근거로 쓰지 말아 주세요.</p>
     </div>
   </section>
 </main>
-<footer class="ft">인공지능 기말 프로젝트 · UI 요소 <a href="https://lucianlabs.dev/uxui-prompt/" target="_blank" rel="noopener">Lucian UX/UI Prompt</a> (MIT)</footer>
+<footer class="ft">인공지능 기말 프로젝트 · UI 요소: <a href="https://lucianlabs.dev/uxui-prompt/" target="_blank" rel="noopener">Lucian UX/UI Prompt</a> (MIT 라이선스)</footer>
 <script>
 window.DETECTOR_CFG = {
   model: "MODEL_URL",
@@ -496,7 +497,7 @@ if (typeof module !== 'undefined') module.exports = pilResizeBicubic;
     var el = root.querySelector('.u454-el'), tot = root.querySelector('.u454-tot'), re = root.querySelector('.u454-re');
     var fw = root.querySelector('.u454-fw'), fd = root.querySelector('.u454-fd'), live = root.querySelector('.u454-live');
     var fwb = fw.querySelector('b'), fdb = fd.querySelector('b');
-    var T = { sec: '{s}초', total: '{s}초 걸림', done: '분석을 마쳤어요', stepDone: ' 완료', stepRun: ' 진행 중' };
+    var T = { sec: '{s}초', total: '{s}초', done: '분석을 마쳤어요', stepDone: ' 완료', stepRun: ' 진행 중' };
     var gen = 0, t0 = 0, tick = 0, onRe = null;
     function later(fn, ms) { var g = gen; setTimeout(function () { if (root.isConnected && g === gen) fn(); }, rm ? 0 : ms); }
     function label(i) { return steps[i].querySelector('.u454-t').textContent; }
@@ -519,7 +520,7 @@ if (typeof module !== 'undefined') module.exports = pilResizeBicubic;
     // 시작: 받기 → 전처리는 바로 넘어가고, CLIP 단계는 서버 답이 올 때까지 돔
     function start(sizeText) {
       reset();
-      fwb.textContent = '분석 중';
+      fwb.textContent = '분석 중…';
       steps[0].querySelector('.u454-m').textContent = sizeText || '';
       t0 = Date.now();
       el.textContent = T.sec.replace('{s}', 0);
@@ -620,9 +621,9 @@ if (typeof module !== 'undefined') module.exports = pilResizeBicubic;
   /* ---------- 결과 카드 ---------- */
   var resEl = document.getElementById('res');
   var ZONE = {
-    ai: ['AI 가능성 높음', '검증 세트 사람 그림의 95%보다 높은 점수예요. AI로 만들었거나 AI로 일부를 고친 그림일 가능성이 높아요.'],
-    hold: ['판단 보류', '사람 그림과 AI 그림이 섞여 있는 점수대예요. 이 점수만으로는 어느 쪽이라고 말하기 어려워요.'],
-    human: ['사람 가능성 높음', '검증 세트 AI 그림의 95%보다 낮은 점수예요. 사람이 그렸을 가능성이 높아요. 다만 학습에 없던 생성기(예: NovelAI)의 그림은 여기로 빠지기도 해요.']
+    ai: ['AI일 가능성 높음', '검증 세트에 있던 사람 그림 95%보다 점수가 높아요. AI로 만들었거나 일부를 AI로 고친 그림일 가능성이 커요.'],
+    hold: ['판단 보류', '사람 그림과 AI 그림이 함께 몰려 있는 점수대예요. 이 점수만 보고는 어느 쪽인지 말하기 어려워요.'],
+    human: ['사람일 가능성 높음', '검증 세트에 있던 AI 그림 95%보다 점수가 낮아요. 사람이 그렸을 가능성이 커요. 다만 학습 때 보지 못한 생성기(예: NovelAI)로 만든 그림도 여기에 들어오곤 해요.']
   };
   // 점수 막대: 로짓을 그대로 쓰면 구간이 한쪽으로 몰려서, 세 구간을 같은 폭(1/3씩)으로 그리고 각 구간 안에서 비례로 놓음
   function barPos(r) {
@@ -646,7 +647,7 @@ if (typeof module !== 'undefined') module.exports = pilResizeBicubic;
       row.querySelector('.evn').innerHTML = (f * 100).toFixed(1) + '% <small>(' + fmtN(st.n) + '장 중 ' + fmtN(cnt) + '장)</small>';
     });
     var pa = STATS.ai[z], ph = STATS.human[z], post = pa + ph > 0 ? pa / (pa + ph) : 0.5;
-    document.getElementById('evx').textContent = 'AI 그림과 사람 그림이 반반 섞여 있다고 하면, 이 구간에 들어온 그림의 ' + Math.round(post * 100) + '%가 AI 그림이에요. 실제 비율이 다르면 이 값도 달라져요.' + (STATS.novelai ? ' 처음 보는 생성기는 NovelAI로 만든 그림 ' + fmtN(STATS.novelai.n) + '장으로 잰 값이에요.' : '');
+    document.getElementById('evx').textContent = 'AI 그림과 사람 그림이 반반이라고 치면, 이 구간에 들어온 그림 중 ' + Math.round(post * 100) + '%가 AI 그림이에요. 실제 비율이 다르면 이 숫자도 바뀌어요.' + (STATS.novelai ? ' 학습에 없던 생성기는 NovelAI로 만든 그림 ' + fmtN(STATS.novelai.n) + '장으로 잰 값이에요.' : '');
     return post;
   }
   function showResult(r, name) {
@@ -659,14 +660,14 @@ if (typeof module !== 'undefined') module.exports = pilResizeBicubic;
     var post = showEvidence(r.zone);
     var pct = document.getElementById('pct'), lab = document.getElementById('pctLab');
     var target = post === null ? Math.round(r.score * 100) : Math.round(post * 100), t0 = performance.now();
-    lab.textContent = post === null ? '모델 점수 (확률 아님)' : 'AI 그림일 확률 (AI·사람 반반일 때, 시험 세트 기준)';
+    lab.textContent = post === null ? '모델 점수 (확률 아님)' : 'AI 그림일 확률 · AI와 사람 그림이 반반이라고 가정, 시험 세트 기준';
     (function count(now) {
       var k = rm ? 1 : Math.min(1, (now - t0) / 700), e = 1 - Math.pow(1 - k, 3);
       pct.textContent = Math.round(target * e) + (post === null ? '' : '%');
       if (k < 1) requestAnimationFrame(count);
     })(t0);
     document.getElementById('zmark').style.setProperty('--p', barPos(r).toFixed(1) + '%');
-    document.getElementById('meta').textContent = name + ' · 모델 점수(로짓) ' + r.logit.toFixed(2) + ' (기준 ' + r.lo.toFixed(2) + ' / ' + r.hi.toFixed(2) + ') · 이 기기에서 ' + r.seconds + '초';
+    document.getElementById('meta').textContent = name + ' · 모델 점수(로짓) ' + r.logit.toFixed(2) + ' (기준선 ' + r.lo.toFixed(2) + ' / ' + r.hi.toFixed(2) + ') · 이 기기에서 ' + r.seconds + '초';
     document.getElementById('cmpWrap').hidden = false;
     Cmp.show(r.image, r.heatmap);
   }
@@ -682,7 +683,7 @@ if (typeof module !== 'undefined') module.exports = pilResizeBicubic;
       return c.match(CFG.model).then(function (hit) {
         if (hit) return hit.arrayBuffer();
         return fetch(CFG.model).then(function (res) {
-          if (!res.ok) throw new Error('모델을 내려받지 못했어요');
+          if (!res.ok) throw new Error('모델을 내려받지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.');
           var total = +res.headers.get('content-length') || CFG.modelBytes, got = 0, parts = [], rd = res.body.getReader();
           return (function pump() {
             return rd.read().then(function (r) {
@@ -714,7 +715,7 @@ if (typeof module !== 'undefined') module.exports = pilResizeBicubic;
   function preprocess(file) {
     return createImageBitmap(file, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }).then(function (bmp) {
       var w = bmp.width, h = bmp.height;
-      if (w * h > 60e6) throw new Error('그림이 너무 커요');
+      if (w * h > 60e6) throw new Error('그림이 너무 커요. 더 작은 크기로 줄여서 다시 올려 주세요.');
       var c = document.createElement('canvas'); c.width = w; c.height = h;
       var g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(bmp, 0, 0);
       var d = g.getImageData(0, 0, w, h).data;
@@ -787,12 +788,12 @@ if (typeof module !== 'undefined') module.exports = pilResizeBicubic;
     busy = true; last = f;
     Steps.start(size(f.size));
     run(f).then(function (r) {
-      Steps.finish(ZONE[r.zone][0]);
+      Steps.finish('');
       setTimeout(function () { showResult(r, f.name); }, rm ? 0 : 1200);
       if (cb) cb(null);
     }).catch(function (e) {
       console.error(e);
-      var msg = e && e.message && /[가-힣]/.test(e.message) ? e.message : '분석에 실패했어요';
+      var msg = e && e.message && /[가-힣]/.test(e.message) ? e.message : '분석하지 못했어요. 다시 시도해 주세요.';
       Steps.fail(msg);
       if (cb) cb(msg);
     }).then(function () { busy = false; });
@@ -804,7 +805,7 @@ if (typeof module !== 'undefined') module.exports = pilResizeBicubic;
     var root = document.getElementById('up');
     var q = function (s) { return root.querySelector(s); };
     var dz = q('.u432-dz'), ring = q('.u432-ring .pg'), nm = q('.u432-nm'), tag = q('.u432-doc .tg'), tagT = q('.u432-doc text'), file = q('.u432-file'), live = q('.u432-live');
-    var T = { ok: '분석했어요', big: '15MB가 넘어요', type: '그림 파일이 아니에요' };
+    var T = { ok: '분석했어요', big: '15MB가 넘어요. 15MB 이하 파일로 다시 올려 주세요.', type: '그림 파일이 아니에요. PNG·JPG·WEBP 파일을 올려 주세요.' };
     var COL = { png: '#8E4EC6', jpg: '#0090FF', jpeg: '#0090FF', webp: '#119C72', gif: '#C27A12', bmp: '#6B7280' };
     var up = false, raf = 0, timers = [];
     function later(fn, ms) { timers.push(setTimeout(function () { if (root.isConnected) fn(); }, ms)); }

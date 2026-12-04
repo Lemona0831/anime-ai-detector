@@ -37,9 +37,9 @@ def heatmap(img, patch):
     a = .25 + .6 * h
     return Image.fromarray(np.clip(gray * (1 - a) + col * a, 0, 255).astype(np.uint8))
 
-ZONE = {"ai": ("AI 가능성 높음", "검증 세트 사람 그림의 95%보다 높은 점수예요."),
-        "hold": ("판단 보류", "사람 그림과 AI 그림이 섞여 있는 점수대예요. 이 점수만으로는 어느 쪽이라고 말하기 어려워요."),
-        "human": ("사람 가능성 높음", "검증 세트 AI 그림의 95%보다 낮은 점수예요. 다만 처음 보는 생성기의 그림은 여기로 빠지기도 해요.")}
+ZONE = {"ai": ("AI일 가능성 높음", "검증 세트에 있던 사람 그림 95%보다 점수가 높아요. AI로 만들었거나 일부를 AI로 고친 그림일 가능성이 커요."),
+        "hold": ("판단 보류", "사람 그림과 AI 그림이 함께 몰려 있는 점수대예요. 이 점수만 보고는 어느 쪽인지 말하기 어려워요."),
+        "human": ("사람일 가능성 높음", "검증 세트에 있던 AI 그림 95%보다 점수가 낮아요. 사람이 그렸을 가능성이 커요. 다만 학습 때 보지 못한 생성기(예: NovelAI)로 만든 그림도 여기에 들어오곤 해요.")}
 pct = lambda f: f"{f*100:.1f}%"
 
 st.title("AI 그림 판별기")
@@ -49,33 +49,39 @@ st.markdown("**a. 그림 업로드**")
 f = st.file_uploader("이 구역에 이미지를 끌어다 놓으세요. 즉시 분석을 시작합니다. 찾아보기(PNG·JPG·WEBP / 최대 15MB)", type=["png", "jpg", "jpeg", "webp", "bmp", "gif"])
 if f is not None:
     raw = f.getvalue()
-    if len(raw) > 15 * 1024 * 1024: st.error("15MB보다 작은 그림을 올려 주세요."); st.stop()
+    if len(raw) > 15 * 1024 * 1024: st.error("15MB가 넘어요. 15MB 이하 파일로 다시 올려 주세요."); st.stop()
     try: img = preprocess(raw)
-    except Exception as e: st.error(f"그림을 열 수 없어요: {e}"); st.stop()
+    except Exception as e: st.error("그림 파일이 아니에요. PNG·JPG·WEBP 파일을 올려 주세요."); st.stop()
     t0 = time.time()
     logit, patch = sess.run(None, {"image": np.asarray(img, np.float32)[None]})
     lg = float(np.ravel(logit)[0]); hi, lo = R["hi"], R["lo"]
     z = "ai" if lg > hi else "human" if lg <= lo else "hold"
     pa, ph = R["test_ai"][z], R["test_human"][z]; post = pa / (pa + ph) if pa + ph > 0 else .5
     st.subheader(ZONE[z][0]); st.write(ZONE[z][1])
-    st.metric("AI 그림일 확률 (AI·사람 반반일 때, 시험 세트 기준)", f"{round(post*100)}%")
-    st.markdown("**같은 구간에 들어온 시험 세트 그림**")
-    for k, name in (("test_human", "사람 그림"), ("test_ai", "AI 그림"), ("novelai", "처음 보는 생성기")):
+    st.metric("AI 그림일 확률 · AI와 사람 그림이 반반이라고 가정, 시험 세트 기준", f"{round(post*100)}%")
+    st.markdown("**이 구간에 들어온 시험 세트 그림 (학습에 쓰지 않은 그림)**")
+    for k, name in (("test_human", "사람 그림"), ("test_ai", "AI 그림"), ("novelai", "학습에 없던 생성기")):
         if k in R:
             s = R[k]; st.write(f"{name}: {pct(s[z])} ({s['n']:,}장 중 {round(s[z]*s['n']):,}장)"); st.progress(min(1.0, s[z]))
-    st.caption(f"모델 점수(로짓) {lg:.2f} (기준 {lo:.2f} / {hi:.2f}) · 서버에서 {time.time()-t0:.1f}초. AI·사람 비율이 실제로 다르면 확률도 달라져요.")
+    st.caption(f"모델 점수(로짓) {lg:.2f} (기준선 {lo:.2f} / {hi:.2f}) · 서버에서 {time.time()-t0:.1f}초")
+    st.caption(f"AI 그림과 사람 그림이 반반이라고 치면, 이 구간에 들어온 그림 중 {round(post*100)}%가 AI 그림이에요. 실제 비율이 다르면 이 숫자도 바뀌어요.")
+    st.info("이 결과는 참고용이에요. 위에 나온 오판 비율도 함께 보고 판단해 주세요.")
     c1, c2 = st.columns(2)
     c1.image(img, caption="모델이 본 그림 (가운데 224×224)", use_container_width=True)
-    c2.image(heatmap(img, patch), caption="밝을수록 AI 쪽으로 기운 부분", use_container_width=True)
-    st.caption("히트맵은 그림의 각 부분(14×14 픽셀 조각 256개)의 특징을 분류기의 ‘AI 방향’으로 투영한 값이에요. 밝다고 그곳이 꼭 AI 흔적이라는 뜻은 아니에요.")
+    c2.image(heatmap(img, patch), caption="밝을수록 AI 쪽에 가까운 부분", use_container_width=True)
+    st.caption("그림을 14×14 픽셀 조각 256개로 나누고, 조각마다 CLIP 중간 층 특징을 분류기의 ‘AI 방향’으로 투영해 히트맵을 그렸어요. 같은 그림 안에서 AI 쪽에 더 가까운 곳일수록 밝게 보여요. 밝다고 해서 그 자리에 꼭 AI 흔적이 있다는 뜻은 아니에요.")
 
 with st.expander("이 판별기에 대해"):
     a, b, c, d = st.columns(4)
-    a.metric("시험 세트 AUC", f"{R['test_auc_int8']:.3f}")
-    b.metric("사람→AI 오판", pct(R["test_human"]["ai"]))
-    c.metric("AI→사람 오판", pct(R["test_ai"]["human"]))
-    d.metric("AI 맞힘", pct(R["test_ai"]["ai"]))
-    st.write("미리 학습된 CLIP ViT-L/14(가중치 고정)의 12·16·20·24번째 층 특징 위에 로지스틱 회귀 하나를 학습했어요. "
-             "학습 데이터는 사람 그림과 SD·SDXL·FLUX.1로 만든 그림(전체 생성·부분 수정)이에요. "
-             "검증 세트에서 사람 그림의 5%만 넘는 점수를 ‘AI 가능성 높음’ 기준으로, AI 그림의 5%만 밑도는 점수를 ‘사람 가능성 높음’ 기준으로 정했어요.")
+    a.metric("시험 세트 AUC · 1에 가까울수록 잘 구별", f"{R['test_auc_int8']:.3f}")
+    b.metric("사람 그림을 ‘AI일 가능성 높음’으로 잘못 본 비율", pct(R["test_human"]["ai"]))
+    c.metric("AI 그림을 ‘사람일 가능성 높음’으로 잘못 본 비율", pct(R["test_ai"]["human"]))
+    d.metric("AI 그림을 ‘AI일 가능성 높음’으로 맞힌 비율", pct(R["test_ai"]["ai"]))
+    st.markdown("**어떻게 판단하나요?** 미리 학습된 CLIP ViT-L/14에서 12·16·20·24번째 층 특징을 꺼내 이어 붙이고, 그 위에 로지스틱 회귀 하나만 학습했어요. CLIP 가중치는 그대로 두었어요. 학습에는 사람 그림과 SD·SDXL·FLUX.1로 만든 그림을 썼고, AI 그림에는 처음부터 생성한 것과 일부만 고친 것이 섞여 있어요.")
+    st.markdown("**세 구간은 어떻게 정했나요?** 검증 세트에서 사람 그림 가운데 5%만 넘는 점수를 ‘AI일 가능성 높음’ 기준선으로 잡았어요. AI 그림 가운데 5%만 못 미치는 점수는 ‘사람일 가능성 높음’ 기준선으로 잡았어요. 두 기준선 사이는 어느 쪽이라고 하기 어려워서 ‘판단 보류’로 남겨 둬요.")
+    _nai = (f"학습에 없던 생성기(NovelAI {R['novelai']['n']:,}장)는 {pct(R['novelai']['ai'])}만 ‘AI일 가능성 높음’으로 잡았어요. " if "novelai" in R
+            else "학습에 쓴 생성기(SD·SDXL·FLUX.1) 밖의 그림은 따로 재지 않았어요. 학습에 없던 생성기는 더 자주 놓칠 수 있어요. ")
+    st.markdown(f"**한계** {_nai}시험 세트에서 사람 그림의 {pct(R['test_human']['hold'])}, AI 그림의 {pct(R['test_ai']['hold'])}는 ‘판단 보류’였어요. "
+                "이 판별기는 참고용 보조 도구예요. 누군가의 그림을 AI 그림이라고 단정하는 근거로 쓰지 말아 주세요.")
     st.write("그림은 사이트에서 저장하지 않습니다. 판정만 하고 즉시 폐기하도록 설계되었습니다.")
+    st.caption("인공지능 기말 프로젝트 · UI 요소: Lucian UX/UI Prompt (MIT 라이선스)")
