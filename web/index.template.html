@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>그림 AI 판별기</title>
-<meta name="description" content="애니메이션풍 그림이 AI로 만들어졌을 가능성을 세 구간으로 알려 주는 판별기">
+<title>AI 그림 판별기</title>
+<meta name="description" content="애니메이션풍 그림을 사람이 직접 그렸는지, AI로 만든 생성 이미지인지 판단하는 참고용 도구">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%236A57F2'/%3E%3Cpath d='M5 17l4.5-5 3 3.5 2-2.5L19 17' stroke='white' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
 /* Lucian UX/UI Prompt theme tokens · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/ */
@@ -311,20 +311,20 @@ body.ux{min-height:100vh}
 <header class="hd">
   <div class="hd-in">
     <span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 18.5 9.5 12l3.5 4 2.5-3 4.5 5.5"/><circle cx="15.5" cy="7.5" r="2"/><rect x="2.5" y="3" width="19" height="18" rx="4"/></svg></span>
-    <div><h1>그림 AI 판별기</h1><p>애니메이션풍 그림이 AI로 만들어졌을 가능성을 세 구간으로 알려 줘요</p></div>
+    <div><h1>AI 그림 판별기</h1><p>애니메이션풍 그림을 사람이 직접 그렸는가, AI로 만들어진 생성 이미지인지를 판단해요.</p></div>
   </div>
 </header>
 
 <main class="wrap">
   <section class="col col-in" aria-label="그림 올리기">
-    <h2 class="sec">1. 그림 올리기</h2>
+    <h2 class="sec">a. 그림 업로드</h2>
     <!-- Lucian UX/UI Prompt #432 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#432 -->
     <div class="ux u432" id="up">
       <div class="u432-dz" tabindex="0" role="button" aria-label="그림 파일 올리기">
         <div class="u432-idle">
           <span class="u432-ar" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 16V5M7 9.5 12 4.5l5 5"/><path d="M5 15v2.5A2.5 2.5 0 0 0 7.5 20h9a2.5 2.5 0 0 0 2.5-2.5V15"/></svg></span>
-          <b>그림을 여기로 끌어다 놓으세요</b><b aria-hidden="true">놓으면 바로 분석해요</b>
-          <small>또는 <button type="button" class="u432-br" tabindex="-1">찾아보기</button> · PNG·JPG·WEBP, 최대 15MB</small>
+          <b>이 구역에 이미지를 끌어다 놓으세요</b><b aria-hidden="true">즉시 분석을 시작합니다.</b>
+          <small><button type="button" class="u432-br" tabindex="-1">찾아보기</button>(PNG·JPG·WEBP / 최대 15MB)</small>
         </div>
         <div class="u432-up" aria-hidden="true">
           <div class="u432-st">
@@ -357,7 +357,7 @@ body.ux{min-height:100vh}
       </div>
       <p class="u454-live" role="status"></p>
     </div>
-    <p class="note">그림은 <b>이 기기 밖으로 나가지 않아요</b>. 판정은 브라우저 안에서 해요(처음 한 번 모델 약 300MB를 내려받아요). 그림의 <b>가운데 정사각형</b>만 봐요. 학습 데이터와 같게 짧은 변을 256으로 줄이고 가운데 224×224를 잘라 JPEG 90으로 저장한 뒤 판정해요.</p>
+    <p class="note">그림은 사이트에서 <b>저장하지 않습니다</b>. 판정만 하고 즉시 폐기하도록 설계되었습니다. (처음 판정 시, 300MB 가량의 모델을 내려받으니 이 점에 유의해주세요.)</p>
   </section>
 
   <section class="col col-out" aria-label="결과" aria-live="polite">

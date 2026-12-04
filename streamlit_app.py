@@ -6,7 +6,7 @@ from PIL import Image, ImageFilter
 from huggingface_hub import hf_hub_download
 
 REPO = os.environ.get("MODEL_REPO", "lemona05/anime-ai-detector")
-st.set_page_config(page_title="애니 그림 AI 판별기", page_icon="🔎", layout="centered")
+st.set_page_config(page_title="AI 그림 판별기", page_icon="🔎", layout="centered")
 
 @st.cache_resource(show_spinner="모델을 불러오는 중이에요 (처음 한 번, 약 1분)")
 def load():
@@ -42,10 +42,11 @@ ZONE = {"ai": ("AI 가능성 높음", "검증 세트 사람 그림의 95%보다 
         "human": ("사람 가능성 높음", "검증 세트 AI 그림의 95%보다 낮은 점수예요. 다만 처음 보는 생성기의 그림은 여기로 빠지기도 해요.")}
 pct = lambda f: f"{f*100:.1f}%"
 
-st.title("애니 그림 AI 판별기")
-st.caption("그림 한 장을 올리면 AI 그림일 가능성을 세 구간으로 알려 줘요. 참고용 보조 도구예요. 누군가의 그림을 AI라고 단정하는 근거로 쓰지 마세요.")
+st.title("AI 그림 판별기")
+st.caption("애니메이션풍 그림을 사람이 직접 그렸는가, AI로 만들어진 생성 이미지인지를 판단해요. 참고용 보조 도구예요. 누군가의 그림을 AI라고 단정하는 근거로 쓰지 마세요.")
 sess, R = load()
-f = st.file_uploader("그림 올리기 (PNG·JPG·WEBP, 15MB까지)", type=["png", "jpg", "jpeg", "webp", "bmp", "gif"])
+st.markdown("**a. 그림 업로드**")
+f = st.file_uploader("이 구역에 이미지를 끌어다 놓으세요. 즉시 분석을 시작합니다. 찾아보기(PNG·JPG·WEBP / 최대 15MB)", type=["png", "jpg", "jpeg", "webp", "bmp", "gif"])
 if f is not None:
     raw = f.getvalue()
     if len(raw) > 15 * 1024 * 1024: st.error("15MB보다 작은 그림을 올려 주세요."); st.stop()
@@ -77,4 +78,4 @@ with st.expander("이 판별기에 대해"):
     st.write("미리 학습된 CLIP ViT-L/14(가중치 고정)의 12·16·20·24번째 층 특징 위에 로지스틱 회귀 하나를 학습했어요. "
              "학습 데이터는 사람 그림과 SD·SDXL·FLUX.1로 만든 그림(전체 생성·부분 수정)이에요. "
              "검증 세트에서 사람 그림의 5%만 넘는 점수를 ‘AI 가능성 높음’ 기준으로, AI 그림의 5%만 밑도는 점수를 ‘사람 가능성 높음’ 기준으로 정했어요.")
-    st.write("올린 그림은 판정에만 쓰고 저장하지 않아요.")
+    st.write("그림은 사이트에서 저장하지 않습니다. 판정만 하고 즉시 폐기하도록 설계되었습니다.")
