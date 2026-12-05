@@ -153,6 +153,13 @@ if full:
             seen.add(h); p = d / f"{h}{pathlib.Path(x).suffix}"; p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(b)
             fp.append((str(p), pathlib.Path(z).stem))
     V.append(pd.DataFrame(dict(path=[a for a, _ in fp], label=1, source="v5_full", generator="novelai_v5", group=[g for _, g in fp], split="test")))
+# 원본을 짧은 변 672로 줄여 올린 판(novelai_v5_672.zip, JPEG 93): 조각 방식 입력 크기와 같음
+v672 = sorted(glob.glob("/kaggle/input/**/novelai_v5_672/**/*.jpg", recursive=True))
+zz = glob.glob("/kaggle/input/**/novelai_v5_672.zip", recursive=True)
+if not v672 and zz:
+    zipfile.ZipFile(zz[0]).extractall(TMP); v672 = sorted(glob.glob(str(TMP / "novelai_v5_672/**/*.jpg"), recursive=True))
+if v672 and not full:
+    V.append(pd.DataFrame(dict(path=v672, label=1, source="v5_full", generator="novelai_v5", group=[pathlib.Path(p).parent.name for p in v672], split="test")))
 log("V5", {v.source.iloc[0]: len(v) for v in V} if V else "없음 (anipro-novelai 데이터셋을 붙이면 시험에 들어감)")
 
 ALL = pd.concat([A, N3, G.drop(columns=["name", "kind", "prompt"]), WC] + V, ignore_index=True)
