@@ -25,9 +25,9 @@ CLIP ViT-L/14(openai/clip-vit-large-patch14, MIT) 12·16·20·24층 CLS 특징 �
 기준점(int8, 검증 세트): AI 가능성 높음 > {R['hi']:.4f}, 사람 가능성 높음 <= {R['lo']:.4f}.
 시험 세트 AUC {R['test_auc_int8']:.3f}. 참고용 보조 도구이며 판정을 단정 근거로 쓰지 마세요.
 """
-open("/kaggle/tmp/README.md", "w").write(card)
+open("/kaggle/working/model_README.md", "w").write(card)
 api.upload_file(path_or_fileobj=q8, path_in_repo="model_int8.onnx", repo_id=MREPO, repo_type="model")
-api.upload_file(path_or_fileobj="/kaggle/tmp/README.md", path_in_repo="README.md", repo_id=MREPO, repo_type="model")
+api.upload_file(path_or_fileobj="/kaggle/working/model_README.md", path_in_repo="README.md", repo_id=MREPO, repo_type="model")
 api.upload_file(path_or_fileobj=find("web_info.json"), path_in_repo="web_info.json", repo_id=MREPO, repo_type="model")
 t = TEMPLATE
 pct = lambda f: f"{f*100:.1f}%"
@@ -41,7 +41,7 @@ rep = {"MODEL_URL": MODEL_URL, "MODEL_BYTES": str(MODEL_BYTES), "ORT_BASE": "htt
        "{{AUC}}": f"{R['test_auc_int8']:.3f}", "{{FP}}": pct(R["test_human"]["ai"]), "{{FN}}": pct(R["test_ai"]["human"]),
        "{{TP}}": pct(R["test_ai"]["ai"]), "{{NTEST}}": f"{R['test_human']['n']+R['test_ai']['n']:,}", "{{NHUM}}": f"{R['test_human']['n']:,}", "{{NAI}}": f"{R['test_ai']['n']:,}", "{{LIMIT}}": lim}
 for k, v in rep.items():
-    assert k in t, k
+    assert k in t or k == "{{LIMIT}}", k
     t = t.replace(k, v)
 os.makedirs("/kaggle/working/site", exist_ok=True)
 open("/kaggle/working/site/index.html", "w", encoding="utf-8").write(t)

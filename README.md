@@ -2,6 +2,9 @@
 
 애니메이션 풍 그림 한 장을 넣으면 AI로 만든 그림일 가능성을 **AI 가능성 높음 / 판단 보류 / 사람 가능성 높음** 세 구간으로 알려 주는 참고용 보조 도구예요. 인공지능 기말 프로젝트의 서비스 버전이에요.
 
+- 브라우저판: https://lemona05-anime-ai-detector.static.hf.space
+- 모델: https://huggingface.co/lemona05/anime-ai-detector
+
 > 결과는 참고용이에요. 누군가의 그림을 AI라고 단정하는 근거로 쓰지 마세요.
 
 ## 모델
