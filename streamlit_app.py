@@ -120,6 +120,7 @@ with tab_txt:
     from text_explain import highlight_html, score_bar_html
     import html
     st.markdown("**a. 글 넣기**")
+    st.warning("지금 모델은 학생 에세이와 논문 본문으로만 시험했어요. 보고서·과제·기술 문서는 학습에도 시험에도 없던 장르라서, 이런 글은 AI가 쓴 글도 ‘사람’으로 나오기 쉬워요. 특히 AI 초안을 사람이 고친 글은 거의 못 잡아요. 보고서 결과는 참고만 해 주세요 (보고서 데이터로 다시 학습하는 중이에요).")
     mode = st.radio("넣는 방법", ["붙여 넣기", "파일 올리기 (보고서 등)"], horizontal=True, label_visibility="collapsed")
     txt, fname = "", ""
     if mode == "붙여 넣기":
