@@ -105,6 +105,11 @@ def load_text():
     d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "text_model")
     return joblib.load(os.path.join(d, "ko_text_detector.joblib")), json.load(open(os.path.join(d, "text_info.json"), encoding="utf-8"))
 
+@st.cache_resource
+def get_explainer():
+    from text_explain import Explainer
+    return Explainer(load_text()[0])
+
 TZONE = {"ai": ("AI일 가능성 높음", "검증에 쓴 사람 글 대부분보다 점수가 높아요. AI가 썼거나 AI 글을 고쳐 쓴 글일 가능성이 커요."),
          "hold": ("판단 보류", "사람 글과 AI 글이 함께 몰려 있는 점수대이거나 글이 짧아요. 이 점수만 보고는 어느 쪽인지 말하기 어려워요."),
          "human": ("사람일 가능성 높음", "검증에 쓴 AI 글 95%보다 점수가 낮아요. 사람이 썼을 가능성이 커요. 다만 학습 때 보지 못한 모델이나 장르의 글도 여기에 들어올 수 있어요.")}
@@ -112,6 +117,8 @@ TZONE = {"ai": ("AI일 가능성 높음", "검증에 쓴 사람 글 대부분보
 with tab_txt:
     tm, TI = load_text()
     from text_extract import extract, chunks
+    from text_explain import highlight_html, score_bar_html
+    import html
     st.markdown("**a. 글 넣기**")
     mode = st.radio("넣는 방법", ["붙여 넣기", "파일 올리기 (보고서 등)"], horizontal=True, label_visibility="collapsed")
     txt, fname = "", ""
@@ -136,34 +143,67 @@ with tab_txt:
     if go and n > 0:
         t0 = time.time(); hi, lo = TI["hi"], TI["lo"]
         zone = lambda v: "ai" if v > hi else "human" if v <= lo else "hold"
+        EX = get_explainer()
         sc = float(tm.decision_function([txt])[0])
         short = n < TI["min_chars_reliable"]
         parts = chunks(txt) if n > 1200 else []
         ps = tm.decision_function(parts) if parts else []
-        # 긴 글은 학습 때 본 길이(300~1,000자)를 넘으므로, 전체 판정은 부분 점수의 중앙값으로 냄
+        # 긴 글은 학습 때 본 길이(300자에서 1,000자)를 넘으므로, 전체 판정은 부분 점수의 중앙값으로 냄
         main = float(np.median(ps)) if parts else sc
         z = "hold" if short else zone(main)
-        st.subheader(("전체 (부분 점수 중앙값): " if parts else "") + TZONE[z][0])
+        st.subheader(("전체 판정: " if parts else "") + TZONE[z][0])
+        # 1) 왜 이 판정인가: 점수와 기준선
+        what = "부분 점수의 중앙값" if parts else "이 글의 점수"
         if short:
-            st.warning(f"글이 {TI['min_chars_reliable']}자보다 짧아서 결과를 믿기 어려워요. 그래서 ‘판단 보류’로 보여 줘요. 300자로 잘라 시험했을 때 AI 글을 61%만 찾았어요.")
+            why = f"글이 {n:,}자로 {TI['min_chars_reliable']}자보다 짧아요. 짧은 글은 단서가 적어서, 점수와 상관없이 ‘판단 보류’로 보여 줘요 (300자 글로 시험했을 때 AI 글을 61%만 찾았어요)."
+        elif z == "ai":
+            why = f"{what}는 **{main:.2f}**점으로, AI 기준선 **{hi:.2f}**점보다 **{main-hi:.2f}점 높아요**. 그래서 ‘AI일 가능성 높음’이에요."
+        elif z == "human":
+            why = f"{what}는 **{main:.2f}**점으로, 사람 기준선 **{lo:.2f}**점보다 **{lo-main:.2f}점 낮아요**. 그래서 ‘사람일 가능성 높음’이에요."
         else:
-            st.write(TZONE[z][1])
-        st.markdown("**이 구간에 들어온 검증 글 (교차검증, 학습에 쓰지 않은 겹)**")
-        for k, name in (("zones_human_essay", "사람 글 (학생 에세이)"), ("zones_human_paper", "사람 글 (논문 본문)"), ("zones_ai", "AI 글")):
-            s = TI[k]; st.write(f"{name}: {pct(s[z])} ({s['n']:,}편 중 {round(s[z]*s['n']):,}편)"); st.progress(min(1.0, s[z]))
+            why = f"{what}는 **{main:.2f}**점으로, 사람 기준선({lo:.2f})과 AI 기준선({hi:.2f}) 사이예요. 이 사이에는 사람 글과 AI 글이 섞여 있어서 ‘판단 보류’예요."
+        st.markdown(why)
+        st.html(score_bar_html(main, lo, hi))
+        st.caption("점수는 글에 나온 글자 조각마다 ‘AI 글에서 더 자주 보였는지, 사람 글에서 더 자주 보였는지’를 더한 값이에요. 클수록 AI 쪽, 작을수록 사람 쪽이에요. "
+                   f"기준선은 이렇게 정했어요. 사람 기준선 {lo:.2f}점은 AI 글 100편 중 95편이 이보다 높게 나오는 점수이고, AI 기준선 {hi:.2f}점은 사람 글(에세이·논문 각각) 100편 중 95편 이상이 이보다 낮게 나오는 점수예요.")
+        # 2) 이 판정이 얼마나 맞는가
+        st.markdown("**이 판정, 얼마나 믿을 만한가요?**")
+        E, P, A = TI["zones_human_essay"], TI["zones_human_paper"], TI["zones_ai"]
+        st.markdown(f"학습에 쓰지 않은 글로 시험했을 때, ‘{TZONE[z][0]}’ 판정을 받은 비율이에요.\n"
+                    f"- 사람이 쓴 학생 에세이: 100편 중 **{E[z]*100:.1f}편** ({E['n']:,}편으로 잼)\n"
+                    f"- 사람이 쓴 논문 본문: 100편 중 **{P[z]*100:.1f}편** ({P['n']:,}편으로 잼)\n"
+                    f"- AI가 쓴 글: 100편 중 **{A[z]*100:.1f}편** ({A['n']:,}편으로 잼)")
+        if z == "ai": st.caption(f"즉 사람이 쓴 에세이가 이렇게 잘못 나올 확률은 {E['ai']*100:.1f}%, 논문은 {P['ai']*100:.1f}%예요.")
+        elif z == "human": st.caption(f"즉 AI 글이 이렇게 잘못 나올 확률은 {A['human']*100:.1f}%예요. 다만 학습 때 보지 못한 모델(예: Gemini)이나 장르(블로그, 메신저 등)는 시험하지 않았어요.")
+        # 3) 근거: 어떤 표현이 점수를 밀었나
+        st.markdown("**근거: 어떤 표현이 점수를 움직였나요?**")
+        target = parts[int(np.argsort(ps)[len(ps)//2])] if parts else txt
+        r = EX.explain(target)
+        if parts: st.caption("긴 글이라 점수가 중앙값인 부분을 예로 보여 줘요. 다른 부분은 아래 ‘부분별 결과’에서 열어 볼 수 있어요.")
+        c1, c2 = st.columns(2)
+        chip = lambda g, col: f'<span style="display:inline-block;margin:2px 4px 2px 0;padding:2px 8px;border-radius:12px;background:{col};font-size:14px">{html.escape(g)}</span>'
+        c1.markdown("🔴 **AI 쪽으로 민 표현**")
+        c1.html("".join(chip(g, "#fee2e2") for g, _ in r["ai"]) or "없음")
+        c2.markdown("🟢 **사람 쪽으로 민 표현**")
+        c2.html("".join(chip(g, "#dcfce7") for g, _ in r["human"]) or "없음")
+        st.caption("학습한 글에서 AI 글에 더 자주 나온 글자 조각이 빨강, 사람 글에 더 자주 나온 조각이 초록이에요. 이 표현 자체가 ‘AI 말투’라는 뜻이 아니라, 많이 쓰이면 점수가 그쪽으로 움직였다는 뜻이에요.")
+        with st.expander("글에 색으로 표시해 보기", expanded=not parts):
+            st.html(highlight_html(target, r["words"]))
+            st.caption("빨간 단어는 점수를 AI 쪽으로, 초록 단어는 사람 쪽으로 민 단어예요. 진할수록 많이 밀었어요. 단어에 마우스를 올리면 그 단어가 더한 점수가 보여요.")
+        # 4) 긴 글: 부분별 결과
         if parts:
             zs = [zone(v) if len(c) >= TI["min_chars_reliable"] else "hold" for v, c in zip(ps, parts)]
             cnt = {k: zs.count(k) for k in ("ai", "hold", "human")}
             st.markdown(f"**부분별 결과** 글을 약 800자씩 {len(parts)}부분으로 나눠 따로 판별했어요. "
-                        f"AI일 가능성 높음 {cnt['ai']}부분 · 판단 보류 {cnt['hold']}부분 · 사람일 가능성 높음 {cnt['human']}부분")
-            st.caption("모델은 300자에서 1,000자 정도의 글로 배워서, 긴 글은 부분별로 나눠 판별하고 전체 판정은 부분 점수의 중앙값으로 내요. "
-                       f"다만 사람이 쓴 글도 부분마다 0.7%에서 5% 확률로 ‘AI일 가능성 높음’이 나올 수 있어서, 부분이 많으면 한두 곳쯤은 우연히 걸릴 수 있어요.")
+                        f"🔴 AI일 가능성 높음 {cnt['ai']}부분 · ⚪ 판단 보류 {cnt['hold']}부분 · 🟢 사람일 가능성 높음 {cnt['human']}부분")
+            st.caption("모델은 300자에서 1,000자 정도의 글로 배워서, 긴 글은 나눠서 보는 편이 정확해요. "
+                       "사람이 쓴 글도 부분마다 0.7%에서 5% 확률로 🔴가 나올 수 있어서, 부분이 많으면 한두 곳쯤은 우연히 걸릴 수 있어요.")
             mark = {"ai": "🔴", "hold": "⚪", "human": "🟢"}
             for i, (c, v, zz) in enumerate(zip(parts, ps, zs), 1):
                 with st.expander(f"{mark[zz]} {i}부분 · {TZONE[zz][0]} · 점수 {v:.2f} · {len(c):,}자"):
-                    st.text(c)
+                    st.html(highlight_html(c, EX.explain(c)["words"]))
         st.caption((f"부분 점수 중앙값 {main:.2f} · 글 전체를 한 번에 넣은 점수 {sc:.2f} (참고용)" if parts else f"모델 점수 {sc:.2f}") + f" · 기준선 {lo:.2f} / {hi:.2f} · 서버에서 {time.time()-t0:.2f}초")
-        st.info("이 결과는 참고용이에요. 위에 나온 오판 비율도 함께 보고 판단해 주세요.")
+        st.info("이 결과는 참고용이에요. 누군가의 글을 AI라고 단정하는 근거로 쓰지 마세요.")
     with st.expander("글 판별기에 대해"):
         a, b, c = st.columns(3)
         a.metric("구별 능력 점수 (1점 만점, 교차검증)", f"{TI['cv_auc']:.3f}")
