@@ -6,7 +6,7 @@ from PIL import Image, ImageFilter
 from huggingface_hub import hf_hub_download
 
 REPO = os.environ.get("MODEL_REPO", "lemona05/anime-ai-detector")
-st.set_page_config(page_title="AI 그림 판별기", page_icon="🔎", layout="centered")
+st.set_page_config(page_title="AI 판별기 (그림·글)", page_icon="🔎", layout="centered")
 
 @st.cache_resource(show_spinner="모델을 불러오는 중이에요 (처음 한 번, 약 1분)")
 def load():
@@ -42,52 +42,103 @@ ZONE = {"ai": ("AI일 가능성 높음", "검증 세트에 있던 사람 그림 
         "human": ("사람일 가능성 높음", "검증 세트에 있던 AI 그림 95%보다 점수가 낮아요. 사람이 그렸을 가능성이 커요. 다만 학습 때 보지 못한 생성기(예: NovelAI)로 만든 그림도 여기에 들어오곤 해요.")}
 pct = lambda f: f"{f*100:.1f}%"
 
-st.title("AI 그림 판별기")
-st.caption("애니메이션풍 그림을 사람이 직접 그렸는가, AI로 만들어진 생성 이미지인지를 판단해요. 참고용 보조 도구예요. 누군가의 그림을 AI라고 단정하는 근거로 쓰지 마세요.")
-sess, R = load()
-st.markdown("**a. 그림 업로드**")
-f = st.file_uploader("이 구역에 이미지를 끌어다 놓으세요. 즉시 분석을 시작합니다. 찾아보기(PNG·JPG·WEBP / 최대 15MB)", type=["png", "jpg", "jpeg", "webp", "bmp", "gif"])
-if f is not None:
-    raw = f.getvalue()
-    if len(raw) > 15 * 1024 * 1024: st.error("15MB가 넘어요. 15MB 이하 파일로 다시 올려 주세요."); st.stop()
-    try: img = preprocess(raw)
-    except Exception as e: st.error("그림 파일이 아니에요. PNG·JPG·WEBP 파일을 올려 주세요."); st.stop()
-    t0 = time.time()
-    logit, patch = sess.run(None, {"image": np.asarray(img, np.float32)[None]})
-    lg = float(np.ravel(logit)[0]); hi, lo = R["hi"], R["lo"]
-    z = "ai" if lg > hi else "human" if lg <= lo else "hold"
-    pa, ph = R["test_ai"][z], R["test_human"][z]; post = pa / (pa + ph) if pa + ph > 0 else .5
-    st.subheader(ZONE[z][0]); st.write(ZONE[z][1])
-    st.metric("AI 그림일 확률 · AI와 사람 그림이 반반이라고 가정, 시험 세트 기준", f"{round(post*100)}%")
-    st.markdown("**이 구간에 들어온 시험 세트 그림 (학습에 쓰지 않은 그림)**")
-    for k, name in (("test_human", "사람 그림"), ("test_ai", "AI 그림"), ("novelai", "학습에 없던 생성기")):
-        if k in R:
-            s = R[k]; st.write(f"{name}: {pct(s[z])} ({s['n']:,}장 중 {round(s[z]*s['n']):,}장)"); st.progress(min(1.0, s[z]))
-    st.caption(f"모델 점수(로짓) {lg:.2f} (기준선 {lo:.2f} / {hi:.2f}) · 서버에서 {time.time()-t0:.1f}초")
-    st.caption(f"AI 그림과 사람 그림이 반반이라고 치면, 이 구간에 들어온 그림 중 {round(post*100)}%가 AI 그림이에요. 실제 비율이 다르면 이 숫자도 바뀌어요.")
-    st.info("이 결과는 참고용이에요. 위에 나온 오판 비율도 함께 보고 판단해 주세요.")
-    c1, c2 = st.columns(2)
-    c1.image(img, caption="모델이 본 그림 (가운데 224×224)", use_container_width=True)
-    c2.image(heatmap(img, patch), caption="밝을수록 AI 쪽에 가까운 부분", use_container_width=True)
-    st.caption("밝은 곳일수록 이 그림 안에서 판별기가 ‘AI 그림 같다’고 더 강하게 본 부분이에요. 다만 밝다고 해서 그 자리에 꼭 AI 흔적이 있다는 뜻은 아니에요. 큰 그림은 가운데 정사각형 부분만 봐요.")
+st.title("AI 판별기")
+st.caption("그림 탭은 애니메이션풍 그림을, 글 탭은 한국어 글을 사람이 썼는지 AI가 만들었는지 판단해요. 참고용 보조 도구예요. 누군가의 그림이나 글을 AI라고 단정하는 근거로 쓰지 마세요.")
+tab_img, tab_txt = st.tabs(["그림", "글"])
 
-with st.expander("이 판별기에 대해"):
-    a, b, c, d = st.columns(4)
-    a.metric("구별 능력 점수 (1점 만점, 0.5는 동전 던지기 수준)", f"{R['test_auc_int8']:.3f}")
-    b.metric("사람이 그린 그림을 ‘AI일 가능성 높음’으로 잘못 본 비율", pct(R["test_human"]["ai"]))
-    c.metric("AI 그림을 ‘사람일 가능성 높음’으로 잘못 본 비율", pct(R["test_ai"]["human"]))
-    d.metric("AI 그림을 ‘AI일 가능성 높음’으로 제대로 찾은 비율", pct(R["test_ai"]["ai"]))
-    st.caption(f"위 숫자는 판별기가 배울 때 보지 않은 그림 {R['test_human']['n']+R['test_ai']['n']:,}장(사람 그림 {R['test_human']['n']:,}장, AI 그림 {R['test_ai']['n']:,}장)으로 시험해서 얻은 결과예요.")
-    st.markdown("**어떻게 판단하나요?** 사람 그림과 AI 그림을 1만 장 넘게 보여 주면서, 두 그림의 차이를 구별하도록 가르쳤어요. 그림을 넣으면 ‘AI 그림 같은 정도’를 점수로 매기고, 그 점수가 어느 구간에 들어가는지로 결과를 알려 줘요. 그림을 보는 눈으로는 이미 수많은 이미지를 보고 배운 공개 AI 모델(CLIP)을 빌려 썼어요.")
-    st.markdown("**세 구간은 어떻게 나눴나요?** 미리 따로 떼어 둔 그림으로 기준선을 정했어요. 사람이 그린 그림 100장 중 95장은 ‘AI일 가능성 높음’에 들어가지 않도록, AI 그림 100장 중 95장은 ‘사람일 가능성 높음’에 들어가지 않도록 선을 그었어요. 두 선 사이는 사람 그림과 AI 그림이 섞여 있어서 ‘판단 보류’로 남겨 둬요.")
-    st.markdown("**어떤 AI 그림을 배웠나요?** Stable Diffusion(SD·SDXL)과 FLUX.1로 만든 애니메이션풍 그림이에요. 처음부터 AI로 만든 그림과, 사람 그림의 일부만 AI로 고친 그림이 섞여 있어요.")
-    st.markdown("**한계** 개인이 만든 것이기에 데이터가 많지 않아, 오판독 가능성이 매우 높습니다. 과제용으로 만든 것을 공유한 것이기에, 너무 몰입하지 않으셨으면 좋을 듯 합니다.")
-    st.markdown("사용한 데이터가 과거의 데이터에 머물러 있기 때문에 ComfyUI / NovelAI / GPT Image 2.6 등으로 만들어진 이미지는 오판독 가능성이 더 높습니다.")
-    st.write("그림은 사이트에서 저장하지 않습니다. 판정만 하고 즉시 폐기하도록 설계되었습니다.")
-    st.caption("인공지능 기말 프로젝트 · UI 요소: Lucian UX/UI Prompt (MIT 라이선스)")
+with tab_img:
+    sess, R = load()
+    st.markdown("**a. 그림 업로드**")
+    f = st.file_uploader("이 구역에 이미지를 끌어다 놓으세요. 즉시 분석을 시작합니다. 찾아보기(PNG·JPG·WEBP / 최대 15MB)", type=["png", "jpg", "jpeg", "webp", "bmp", "gif"])
+    img = None
+    if f is not None:
+        raw = f.getvalue()
+        if len(raw) > 15 * 1024 * 1024: st.error("15MB가 넘어요. 15MB 이하 파일로 다시 올려 주세요.")
+        else:
+            try: img = preprocess(raw)
+            except Exception: st.error("그림 파일이 아니에요. PNG·JPG·WEBP 파일을 올려 주세요.")
+    if img is not None:
+        t0 = time.time()
+        logit, patch = sess.run(None, {"image": np.asarray(img, np.float32)[None]})
+        lg = float(np.ravel(logit)[0]); hi, lo = R["hi"], R["lo"]
+        z = "ai" if lg > hi else "human" if lg <= lo else "hold"
+        pa, ph = R["test_ai"][z], R["test_human"][z]; post = pa / (pa + ph) if pa + ph > 0 else .5
+        st.subheader(ZONE[z][0]); st.write(ZONE[z][1])
+        st.metric("AI 그림일 확률 · AI와 사람 그림이 반반이라고 가정, 시험 세트 기준", f"{round(post*100)}%")
+        st.markdown("**이 구간에 들어온 시험 세트 그림 (학습에 쓰지 않은 그림)**")
+        for k, name in (("test_human", "사람 그림"), ("test_ai", "AI 그림"), ("novelai", "학습에 없던 생성기")):
+            if k in R:
+                s = R[k]; st.write(f"{name}: {pct(s[z])} ({s['n']:,}장 중 {round(s[z]*s['n']):,}장)"); st.progress(min(1.0, s[z]))
+        st.caption(f"모델 점수(로짓) {lg:.2f} (기준선 {lo:.2f} / {hi:.2f}) · 서버에서 {time.time()-t0:.1f}초")
+        st.caption(f"AI 그림과 사람 그림이 반반이라고 치면, 이 구간에 들어온 그림 중 {round(post*100)}%가 AI 그림이에요. 실제 비율이 다르면 이 숫자도 바뀌어요.")
+        st.info("이 결과는 참고용이에요. 위에 나온 오판 비율도 함께 보고 판단해 주세요.")
+        c1, c2 = st.columns(2)
+        c1.image(img, caption="모델이 본 그림 (가운데 224×224)", use_container_width=True)
+        c2.image(heatmap(img, patch), caption="밝을수록 AI 쪽에 가까운 부분", use_container_width=True)
+        st.caption("밝은 곳일수록 이 그림 안에서 판별기가 ‘AI 그림 같다’고 더 강하게 본 부분이에요. 다만 밝다고 해서 그 자리에 꼭 AI 흔적이 있다는 뜻은 아니에요. 큰 그림은 가운데 정사각형 부분만 봐요.")
 
-with st.expander("기술 설명 (보고서·개발자용)"):
-    st.markdown("**모델** 미리 학습된 CLIP ViT-L/14에서 12·16·20·24번째 층 특징을 꺼내 이어 붙이고, 그 위에 로지스틱 회귀 하나만 학습했어요. CLIP 가중치는 그대로 두었어요. ONNX로 바꾸고 int8로 줄였으며, 숫자와 기준선은 모두 이 int8 모델로 직접 잰 값이에요.")
-    st.markdown("**기준선** 검증 세트에서 사람 그림 점수의 상위 5% 지점을 ‘AI일 가능성 높음’ 기준선으로, AI 그림 점수의 하위 5% 지점을 ‘사람일 가능성 높음’ 기준선으로 잡았어요. ‘AI 그림일 확률’은 시험 세트에서 같은 구간에 들어온 AI·사람 그림 비율로, 두 그림이 반반이라고 가정해 계산해요.")
-    st.markdown("**전처리** 투명한 부분은 흰 배경으로 채우고, 짧은 변을 256으로 줄인 뒤 가운데 224×224를 잘라 JPEG 품질 90으로 저장해요. 그래서 큰 그림은 가운데 정사각형만 봐요.")
-    st.markdown("**히트맵** 그림을 14×14 픽셀 조각 256개로 나누고, 조각마다 CLIP 중간 층 특징을 분류기의 ‘AI 방향’으로 투영한 값이에요.")
+    with st.expander("이 판별기에 대해"):
+        a, b, c, d = st.columns(4)
+        a.metric("구별 능력 점수 (1점 만점, 0.5는 동전 던지기 수준)", f"{R['test_auc_int8']:.3f}")
+        b.metric("사람이 그린 그림을 ‘AI일 가능성 높음’으로 잘못 본 비율", pct(R["test_human"]["ai"]))
+        c.metric("AI 그림을 ‘사람일 가능성 높음’으로 잘못 본 비율", pct(R["test_ai"]["human"]))
+        d.metric("AI 그림을 ‘AI일 가능성 높음’으로 제대로 찾은 비율", pct(R["test_ai"]["ai"]))
+        st.caption(f"위 숫자는 판별기가 배울 때 보지 않은 그림 {R['test_human']['n']+R['test_ai']['n']:,}장(사람 그림 {R['test_human']['n']:,}장, AI 그림 {R['test_ai']['n']:,}장)으로 시험해서 얻은 결과예요.")
+        st.markdown("**어떻게 판단하나요?** 사람 그림과 AI 그림을 1만 장 넘게 보여 주면서, 두 그림의 차이를 구별하도록 가르쳤어요. 그림을 넣으면 ‘AI 그림 같은 정도’를 점수로 매기고, 그 점수가 어느 구간에 들어가는지로 결과를 알려 줘요. 그림을 보는 눈으로는 이미 수많은 이미지를 보고 배운 공개 AI 모델(CLIP)을 빌려 썼어요.")
+        st.markdown("**세 구간은 어떻게 나눴나요?** 미리 따로 떼어 둔 그림으로 기준선을 정했어요. 사람이 그린 그림 100장 중 95장은 ‘AI일 가능성 높음’에 들어가지 않도록, AI 그림 100장 중 95장은 ‘사람일 가능성 높음’에 들어가지 않도록 선을 그었어요. 두 선 사이는 사람 그림과 AI 그림이 섞여 있어서 ‘판단 보류’로 남겨 둬요.")
+        st.markdown("**어떤 AI 그림을 배웠나요?** Stable Diffusion(SD·SDXL)과 FLUX.1로 만든 애니메이션풍 그림이에요. 처음부터 AI로 만든 그림과, 사람 그림의 일부만 AI로 고친 그림이 섞여 있어요.")
+        st.markdown("**한계** 개인이 만든 것이기에 데이터가 많지 않아, 오판독 가능성이 매우 높습니다. 과제용으로 만든 것을 공유한 것이기에, 너무 몰입하지 않으셨으면 좋을 듯 합니다.")
+        st.markdown("사용한 데이터가 과거의 데이터에 머물러 있기 때문에 ComfyUI / NovelAI / GPT Image 2.6 등으로 만들어진 이미지는 오판독 가능성이 더 높습니다.")
+        st.write("그림은 사이트에서 저장하지 않습니다. 판정만 하고 즉시 폐기하도록 설계되었습니다.")
+        st.caption("인공지능 기말 프로젝트 · UI 요소: Lucian UX/UI Prompt (MIT 라이선스)")
+
+    with st.expander("기술 설명 (보고서·개발자용)"):
+        st.markdown("**모델** 미리 학습된 CLIP ViT-L/14에서 12·16·20·24번째 층 특징을 꺼내 이어 붙이고, 그 위에 로지스틱 회귀 하나만 학습했어요. CLIP 가중치는 그대로 두었어요. ONNX로 바꾸고 int8로 줄였으며, 숫자와 기준선은 모두 이 int8 모델로 직접 잰 값이에요.")
+        st.markdown("**기준선** 검증 세트에서 사람 그림 점수의 상위 5% 지점을 ‘AI일 가능성 높음’ 기준선으로, AI 그림 점수의 하위 5% 지점을 ‘사람일 가능성 높음’ 기준선으로 잡았어요. ‘AI 그림일 확률’은 시험 세트에서 같은 구간에 들어온 AI·사람 그림 비율로, 두 그림이 반반이라고 가정해 계산해요.")
+        st.markdown("**전처리** 투명한 부분은 흰 배경으로 채우고, 짧은 변을 256으로 줄인 뒤 가운데 224×224를 잘라 JPEG 품질 90으로 저장해요. 그래서 큰 그림은 가운데 정사각형만 봐요.")
+        st.markdown("**히트맵** 그림을 14×14 픽셀 조각 256개로 나누고, 조각마다 CLIP 중간 층 특징을 분류기의 ‘AI 방향’으로 투영한 값이에요.")
+
+# ---------------- 글 탭: 한국어 AI 글 탐지 (글자 TF-IDF + 로지스틱 회귀) ----------------
+@st.cache_resource(show_spinner="글 판별 모델을 불러오는 중이에요")
+def load_text():
+    import joblib
+    d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "text_model")
+    return joblib.load(os.path.join(d, "ko_text_detector.joblib")), json.load(open(os.path.join(d, "text_info.json"), encoding="utf-8"))
+
+TZONE = {"ai": ("AI일 가능성 높음", "검증에 쓴 사람 글 대부분보다 점수가 높아요. AI가 썼거나 AI 글을 고쳐 쓴 글일 가능성이 커요."),
+         "hold": ("판단 보류", "사람 글과 AI 글이 함께 몰려 있는 점수대이거나 글이 짧아요. 이 점수만 보고는 어느 쪽인지 말하기 어려워요."),
+         "human": ("사람일 가능성 높음", "검증에 쓴 AI 글 95%보다 점수가 낮아요. 사람이 썼을 가능성이 커요. 다만 학습 때 보지 못한 모델이나 장르의 글도 여기에 들어올 수 있어요.")}
+
+with tab_txt:
+    tm, TI = load_text()
+    st.markdown("**a. 글 붙여 넣기**")
+    txt = st.text_area("판별할 한국어 글을 붙여 넣으세요 (300자 이상 권장)", height=220, max_chars=20000)
+    n = len(txt.strip())
+    st.caption(f"{n:,}자")
+    go = st.button("판별하기", type="primary")
+    if go and n == 0: st.error("글을 먼저 붙여 넣어 주세요.")
+    if go and n > 0:
+        t0 = time.time()
+        sc = float(tm.decision_function([txt])[0]); hi, lo = TI["hi"], TI["lo"]
+        z = "ai" if sc > hi else "human" if sc <= lo else "hold"
+        short = n < TI["min_chars_reliable"]
+        if short: z = "hold"
+        st.subheader(TZONE[z][0])
+        if short:
+            st.warning(f"글이 {TI['min_chars_reliable']}자보다 짧아서 결과를 믿기 어려워요. 그래서 ‘판단 보류’로 보여 줘요. 300자로 잘라 시험했을 때 AI 글을 61%만 찾았어요.")
+        else:
+            st.write(TZONE[z][1])
+        st.markdown("**이 구간에 들어온 검증 글 (교차검증, 학습에 쓰지 않은 겹)**")
+        for k, name in (("zones_human_essay", "사람 글 (학생 에세이)"), ("zones_human_paper", "사람 글 (논문 본문)"), ("zones_ai", "AI 글")):
+            s = TI[k]; st.write(f"{name}: {pct(s[z])} ({s['n']:,}편 중 {round(s[z]*s['n']):,}편)"); st.progress(min(1.0, s[z]))
+        st.caption(f"모델 점수 {sc:.2f} (기준선 {lo:.2f} / {hi:.2f}) · 서버에서 {time.time()-t0:.2f}초")
+        st.info("이 결과는 참고용이에요. 위에 나온 오판 비율도 함께 보고 판단해 주세요.")
+    with st.expander("글 판별기에 대해"):
+        a, b, c = st.columns(3)
+        a.metric("구별 능력 점수 (1점 만점, 교차검증)", f"{TI['cv_auc']:.3f}")
+        b.metric("사람 글을 ‘AI일 가능성 높음’으로 잘못 본 비율 (에세이 / 논문)", f"{pct(TI['zones_human_essay']['ai'])} / {pct(TI['zones_human_paper']['ai'])}")
+        c.metric("AI 글을 ‘AI일 가능성 높음’으로 찾은 비율", pct(TI["zones_ai"]["ai"]))
+        st.markdown("**어떻게 판단하나요?** 글을 1~4글자 조각으로 나눠 어떤 조각이 얼마나 자주 나오는지 세고, 사람 글과 AI 글의 차이를 배운 분류기(로지스틱 회귀)로 점수를 매겨요.")
+        st.markdown("**무엇을 배웠나요?** 사람 글은 AI Hub 학생 에세이와 논문 본문이에요. AI 글은 GPT-4o·Qwen2-72B·Solar-mini·Llama 3.1-70B(KatFish 데이터)와 Claude가 여러 말투(기본·학생·구어체·짧은 문장·고쳐 쓰기)로 쓴 글이에요.")
+        st.markdown("**한계** " + " / ".join(TI["caveats"]) + ". 개인 과제로 만든 것이라 오판할 수 있으니 너무 몰입하지 않으셨으면 좋겠어요.")
+        st.write("글은 사이트에서 저장하지 않습니다. 판정만 하고 즉시 폐기하도록 설계되었습니다.")
