@@ -5,3 +5,6 @@ pillow
 huggingface_hub
 scikit-learn==1.9.1
 joblib
+python-docx
+pypdf
+olefile

@@ -111,19 +111,39 @@ TZONE = {"ai": ("AI일 가능성 높음", "검증에 쓴 사람 글 대부분보
 
 with tab_txt:
     tm, TI = load_text()
-    st.markdown("**a. 글 붙여 넣기**")
-    txt = st.text_area("판별할 한국어 글을 붙여 넣으세요 (300자 이상 권장)", height=220, max_chars=20000)
+    from text_extract import extract, chunks
+    st.markdown("**a. 글 넣기**")
+    mode = st.radio("넣는 방법", ["붙여 넣기", "파일 올리기 (보고서 등)"], horizontal=True, label_visibility="collapsed")
+    txt, fname = "", ""
+    if mode == "붙여 넣기":
+        txt = st.text_area("판별할 한국어 글을 붙여 넣으세요 (300자 이상 권장)", height=220, max_chars=50000)
+    else:
+        up = st.file_uploader("한글(HWP·HWPX)·워드(DOCX)·PDF·TXT 파일 (최대 20MB)", type=["hwp", "hwpx", "docx", "pdf", "txt", "md"])
+        if up is not None:
+            if up.size > 20 * 1024 * 1024: st.error("20MB가 넘어요. 더 작은 파일로 올려 주세요.")
+            else:
+                try:
+                    txt, fname = extract(up.name, up.getvalue()), up.name
+                    if not txt.strip(): st.error("파일에서 글자를 찾지 못했어요. 스캔한 그림 PDF라면 글자로 된 파일로 올려 주세요.")
+                    else:
+                        with st.expander(f"파일에서 꺼낸 글 보기 ({len(txt):,}자)"): st.text(txt[:20000] + ("\n…(이하 생략)" if len(txt) > 20000 else ""))
+                except Exception as e:
+                    st.error(f"파일을 읽지 못했어요. {e if isinstance(e, ValueError) else '다른 형식(DOCX·PDF·TXT)으로 저장해서 올려 주세요.'}")
     n = len(txt.strip())
     st.caption(f"{n:,}자")
     go = st.button("판별하기", type="primary")
-    if go and n == 0: st.error("글을 먼저 붙여 넣어 주세요.")
+    if go and n == 0: st.error("글을 먼저 넣어 주세요.")
     if go and n > 0:
-        t0 = time.time()
-        sc = float(tm.decision_function([txt])[0]); hi, lo = TI["hi"], TI["lo"]
-        z = "ai" if sc > hi else "human" if sc <= lo else "hold"
+        t0 = time.time(); hi, lo = TI["hi"], TI["lo"]
+        zone = lambda v: "ai" if v > hi else "human" if v <= lo else "hold"
+        sc = float(tm.decision_function([txt])[0])
         short = n < TI["min_chars_reliable"]
-        if short: z = "hold"
-        st.subheader(TZONE[z][0])
+        parts = chunks(txt) if n > 1200 else []
+        ps = tm.decision_function(parts) if parts else []
+        # 긴 글은 학습 때 본 길이(300~1,000자)를 넘으므로, 전체 판정은 부분 점수의 중앙값으로 냄
+        main = float(np.median(ps)) if parts else sc
+        z = "hold" if short else zone(main)
+        st.subheader(("전체 (부분 점수 중앙값): " if parts else "") + TZONE[z][0])
         if short:
             st.warning(f"글이 {TI['min_chars_reliable']}자보다 짧아서 결과를 믿기 어려워요. 그래서 ‘판단 보류’로 보여 줘요. 300자로 잘라 시험했을 때 AI 글을 61%만 찾았어요.")
         else:
@@ -131,14 +151,25 @@ with tab_txt:
         st.markdown("**이 구간에 들어온 검증 글 (교차검증, 학습에 쓰지 않은 겹)**")
         for k, name in (("zones_human_essay", "사람 글 (학생 에세이)"), ("zones_human_paper", "사람 글 (논문 본문)"), ("zones_ai", "AI 글")):
             s = TI[k]; st.write(f"{name}: {pct(s[z])} ({s['n']:,}편 중 {round(s[z]*s['n']):,}편)"); st.progress(min(1.0, s[z]))
-        st.caption(f"모델 점수 {sc:.2f} (기준선 {lo:.2f} / {hi:.2f}) · 서버에서 {time.time()-t0:.2f}초")
+        if parts:
+            zs = [zone(v) if len(c) >= TI["min_chars_reliable"] else "hold" for v, c in zip(ps, parts)]
+            cnt = {k: zs.count(k) for k in ("ai", "hold", "human")}
+            st.markdown(f"**부분별 결과** 글을 약 800자씩 {len(parts)}부분으로 나눠 따로 판별했어요. "
+                        f"AI일 가능성 높음 {cnt['ai']}부분 · 판단 보류 {cnt['hold']}부분 · 사람일 가능성 높음 {cnt['human']}부분")
+            st.caption("모델은 300자에서 1,000자 정도의 글로 배워서, 긴 글은 부분별로 나눠 판별하고 전체 판정은 부분 점수의 중앙값으로 내요. "
+                       f"다만 사람이 쓴 글도 부분마다 0.7%에서 5% 확률로 ‘AI일 가능성 높음’이 나올 수 있어서, 부분이 많으면 한두 곳쯤은 우연히 걸릴 수 있어요.")
+            mark = {"ai": "🔴", "hold": "⚪", "human": "🟢"}
+            for i, (c, v, zz) in enumerate(zip(parts, ps, zs), 1):
+                with st.expander(f"{mark[zz]} {i}부분 · {TZONE[zz][0]} · 점수 {v:.2f} · {len(c):,}자"):
+                    st.text(c)
+        st.caption((f"부분 점수 중앙값 {main:.2f} · 글 전체를 한 번에 넣은 점수 {sc:.2f} (참고용)" if parts else f"모델 점수 {sc:.2f}") + f" · 기준선 {lo:.2f} / {hi:.2f} · 서버에서 {time.time()-t0:.2f}초")
         st.info("이 결과는 참고용이에요. 위에 나온 오판 비율도 함께 보고 판단해 주세요.")
     with st.expander("글 판별기에 대해"):
         a, b, c = st.columns(3)
         a.metric("구별 능력 점수 (1점 만점, 교차검증)", f"{TI['cv_auc']:.3f}")
         b.metric("사람 글을 ‘AI일 가능성 높음’으로 잘못 본 비율 (에세이 / 논문)", f"{pct(TI['zones_human_essay']['ai'])} / {pct(TI['zones_human_paper']['ai'])}")
         c.metric("AI 글을 ‘AI일 가능성 높음’으로 찾은 비율", pct(TI["zones_ai"]["ai"]))
-        st.markdown("**어떻게 판단하나요?** 글을 1~4글자 조각으로 나눠 어떤 조각이 얼마나 자주 나오는지 세고, 사람 글과 AI 글의 차이를 배운 분류기(로지스틱 회귀)로 점수를 매겨요.")
+        st.markdown("**어떻게 판단하나요?** 글을 1글자에서 4글자짜리 조각으로 나눠 어떤 조각이 얼마나 자주 나오는지 세고, 사람 글과 AI 글의 차이를 배운 분류기(로지스틱 회귀)로 점수를 매겨요.")
         st.markdown("**무엇을 배웠나요?** 사람 글은 AI Hub 학생 에세이와 논문 본문이에요. AI 글은 GPT-4o·Qwen2-72B·Solar-mini·Llama 3.1-70B(KatFish 데이터)와 Claude가 여러 말투(기본·학생·구어체·짧은 문장·고쳐 쓰기)로 쓴 글이에요.")
         st.markdown("**한계** " + " / ".join(TI["caveats"]) + ". 개인 과제로 만든 것이라 오판할 수 있으니 너무 몰입하지 않으셨으면 좋겠어요.")
-        st.write("글은 사이트에서 저장하지 않습니다. 판정만 하고 즉시 폐기하도록 설계되었습니다.")
+        st.write("글과 올린 파일은 사이트에서 저장하지 않습니다. 판정만 하고 즉시 폐기하도록 설계되었습니다.")
