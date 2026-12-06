@@ -120,7 +120,7 @@ with tab_txt:
     from text_explain import highlight_html, score_bar_html
     import html
     st.markdown("**a. 글 넣기**")
-    st.warning("지금 모델은 학생 에세이와 논문 본문으로만 시험했어요. 보고서·과제·기술 문서는 학습에도 시험에도 없던 장르라서, 이런 글은 AI가 쓴 글도 ‘사람’으로 나오기 쉬워요. 특히 AI 초안을 사람이 고친 글은 거의 못 잡아요. 보고서 결과는 참고만 해 주세요 (보고서 데이터로 다시 학습하는 중이에요).")
+    st.warning("보고서 장르를 추가로 배웠어요. 다만 사람 보고서는 기관 보도자료·간행물·칼럼·기사 위주라서, 학생 실험보고서·과제는 아직 시험하지 않았어요. GPT·Gemini 보고서는 20편씩만 시험했고, AI 초안을 사람이 고친 글도 시험하지 않았어요. 결과는 참고만 해 주세요.")
     mode = st.radio("넣는 방법", ["붙여 넣기", "파일 올리기 (보고서 등)"], horizontal=True, label_visibility="collapsed")
     txt, fname = "", ""
     if mode == "붙여 넣기":
@@ -166,16 +166,18 @@ with tab_txt:
         st.markdown(why)
         st.html(score_bar_html(main, lo, hi))
         st.caption("점수는 글에 나온 글자 조각마다 ‘AI 글에서 더 자주 보였는지, 사람 글에서 더 자주 보였는지’를 더한 값이에요. 클수록 AI 쪽, 작을수록 사람 쪽이에요. "
-                   f"기준선은 이렇게 정했어요. 사람 기준선 {lo:.2f}점은 AI 글 100편 중 95편이 이보다 높게 나오는 점수이고, AI 기준선 {hi:.2f}점은 사람 글(에세이·논문 각각) 100편 중 95편 이상이 이보다 낮게 나오는 점수예요.")
+                   f"기준선은 이렇게 정했어요. 사람 기준선 {lo:.2f}점은 AI 글 100편 중 95편이 이보다 높게 나오는 점수이고, AI 기준선 {hi:.2f}점은 사람 글(에세이·논문·보고서 각각) 100편 중 95편 이상이 이보다 낮게 나오는 점수예요.")
         # 2) 이 판정이 얼마나 맞는가
         st.markdown("**이 판정, 얼마나 믿을 만한가요?**")
         E, P, A = TI["zones_human_essay"], TI["zones_human_paper"], TI["zones_ai"]
+        Rp = TI.get("zones_human_report")
         st.markdown(f"학습에 쓰지 않은 글로 시험했을 때, ‘{TZONE[z][0]}’ 판정을 받은 비율이에요.\n"
                     f"- 사람이 쓴 학생 에세이: 100편 중 **{E[z]*100:.1f}편** ({E['n']:,}편으로 잼)\n"
                     f"- 사람이 쓴 논문 본문: 100편 중 **{P[z]*100:.1f}편** ({P['n']:,}편으로 잼)\n"
+                    + (f"- 사람이 쓴 보고서·보도자료·칼럼: 100편 중 **{Rp[z]*100:.1f}편** ({Rp['n']:,}편으로 잼)\n" if Rp else "") +
                     f"- AI가 쓴 글: 100편 중 **{A[z]*100:.1f}편** ({A['n']:,}편으로 잼)")
-        if z == "ai": st.caption(f"즉 사람이 쓴 에세이가 이렇게 잘못 나올 확률은 {E['ai']*100:.1f}%, 논문은 {P['ai']*100:.1f}%예요.")
-        elif z == "human": st.caption(f"즉 AI 글이 이렇게 잘못 나올 확률은 {A['human']*100:.1f}%예요. 다만 학습 때 보지 못한 모델(예: Gemini)이나 장르(블로그, 메신저 등)는 시험하지 않았어요.")
+        if z == "ai": st.caption(f"즉 사람이 쓴 에세이가 이렇게 잘못 나올 확률은 {E['ai']*100:.1f}%, 논문은 {P['ai']*100:.1f}%" + (f", 보고서는 {Rp['ai']*100:.1f}%" if Rp else "") + "예요.")
+        elif z == "human": st.caption(f"즉 AI 글이 이렇게 잘못 나올 확률은 {A['human']*100:.1f}%예요. 다만 블로그·메신저·소설 같은 장르와 AI 초안을 사람이 고친 글은 시험하지 않았어요.")
         # 3) 근거: 어떤 표현이 점수를 밀었나
         st.markdown("**근거: 어떤 표현이 점수를 움직였나요?**")
         target = parts[int(np.argsort(ps)[len(ps)//2])] if parts else txt
@@ -208,9 +210,9 @@ with tab_txt:
     with st.expander("글 판별기에 대해"):
         a, b, c = st.columns(3)
         a.metric("구별 능력 점수 (1점 만점, 교차검증)", f"{TI['cv_auc']:.3f}")
-        b.metric("사람 글을 ‘AI일 가능성 높음’으로 잘못 본 비율 (에세이 / 논문)", f"{pct(TI['zones_human_essay']['ai'])} / {pct(TI['zones_human_paper']['ai'])}")
+        b.metric("사람 글을 ‘AI일 가능성 높음’으로 잘못 본 비율 (에세이 / 논문 / 보고서)", f"{pct(TI['zones_human_essay']['ai'])} / {pct(TI['zones_human_paper']['ai'])} / {pct(TI['zones_human_report']['ai'])}")
         c.metric("AI 글을 ‘AI일 가능성 높음’으로 찾은 비율", pct(TI["zones_ai"]["ai"]))
         st.markdown("**어떻게 판단하나요?** 글을 1글자에서 4글자짜리 조각으로 나눠 어떤 조각이 얼마나 자주 나오는지 세고, 사람 글과 AI 글의 차이를 배운 분류기(로지스틱 회귀)로 점수를 매겨요.")
-        st.markdown("**무엇을 배웠나요?** 사람 글은 AI Hub 학생 에세이와 논문 본문이에요. AI 글은 GPT-4o·Qwen2-72B·Solar-mini·Llama 3.1-70B(KatFish 데이터)와 Claude가 여러 말투(기본·학생·구어체·짧은 문장·고쳐 쓰기)로 쓴 글이에요.")
+        st.markdown("**무엇을 배웠나요?** 사람 글은 AI Hub 학생 에세이, 논문 본문, 보도자료·간행물·칼럼·기사·연설문이에요. AI 글은 GPT-4o·Qwen2-72B·Solar-mini·Llama 3.1-70B(KatFish 데이터), Claude가 여러 말투와 장르(에세이·논문 초록·보도자료·기사·보고서)로 쓴 글, GPT·Gemini 최신 모델이 쓴 보고서 각 20편이에요.")
         st.markdown("**한계** " + " / ".join(TI["caveats"]) + ". 개인 과제로 만든 것이라 오판할 수 있으니 너무 몰입하지 않으셨으면 좋겠어요.")
         st.write("글과 올린 파일은 사이트에서 저장하지 않습니다. 판정만 하고 즉시 폐기하도록 설계되었습니다.")

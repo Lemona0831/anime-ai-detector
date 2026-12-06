@@ -2,112 +2,81 @@
  "model": "char_wb 1-4gram TF-IDF (max 300k, sublinear) + LogisticRegression(C=10, balanced)",
  "score": "pipeline.decision_function([text]) ; 클수록 AI",
  "trained_on": {
-  "human": "AI Hub 024 학생 에세이(2019~2021) + 018 논문 본문(~2020)",
-  "ai": "KatFish(GPT-4o·Qwen2-72B·Solar-mini·Llama3.1-70B) + Claude Opus 5.5(기본·학생·구어체·짧은문장·고쳐쓰기, 논문 초록)",
+  "human": "AI Hub 024 학생 에세이(2019~2021) + 018 논문 본문(~2020) + 022 요약문·레포트 원문(2021 수집: 보도자료·간행물·칼럼·기사·연설)",
+  "ai": "KatFish(GPT-4o·Qwen2·Solar·Llama3.1) + Claude Opus 5.5(에세이 말투 5종·논문 초록·보도자료·기사·보고서) + GPT Astra(추론 높음) 보고서 20 + Gemini Neon(추론 보통) 보고서 20",
   "counts": {
    "human": 5910,
+   "human_report": 5400,
    "human_paper": 1800,
    "claude_abstract": 600,
    "katfish": 590,
    "claude_student": 454,
    "claude_plain": 454,
+   "claude_report": 312,
    "claude_rewrite": 200,
    "claude_casual": 136,
-   "claude_simple": 136
+   "claude_simple": 136,
+   "gpt_report": 20,
+   "gemini_report": 20
   }
  },
- "hi": -0.9386258109038857,
- "lo": -1.2873111845753018,
+ "hi": -0.8055099271450118,
+ "lo": -1.30478196883191,
  "thresholds_from": "5겹 주제 단위 교차검증 겹 밖 점수",
- "cv_auc": 0.9935,
+ "cv_auc": 0.9944,
  "zones_human_essay": {
   "n": 5910,
-  "ai": 0.0066,
-  "hold": 0.0059,
-  "human": 0.9875
+  "ai": 0.0076,
+  "hold": 0.0103,
+  "human": 0.9821
  },
  "zones_human_paper": {
   "n": 1800,
   "ai": 0.05,
-  "hold": 0.0344,
-  "human": 0.9156
+  "hold": 0.0439,
+  "human": 0.9061
  },
  "zones_ai": {
-  "n": 2570,
-  "ai": 0.9265,
-  "hold": 0.0233,
-  "human": 0.0502
+  "n": 2922,
+  "ai": 0.923,
+  "hold": 0.0267,
+  "human": 0.0503
  },
  "per_group_ai_rate": {
-  "claude_abstract": 0.98,
+  "katfish": 0.8678,
+  "claude_student": 0.8789,
+  "claude_plain": 0.9097,
+  "claude_rewrite": 0.925,
   "claude_casual": 1.0,
-  "claude_plain": 0.9075,
-  "claude_rewrite": 0.94,
-  "claude_simple": 0.9118,
-  "claude_student": 0.8855,
-  "katfish": 0.9
- },
- "by_length": {
-  "(100, 200]": {
-   "n": 3,
-   "auc": null,
-   "human_fpr": 0.0,
-   "ai_tpr": NaN
-  },
-  "(200, 300]": {
-   "n": 670,
-   "auc": 0.9793,
-   "human_fpr": 0.0053,
-   "ai_tpr": 0.7064
-  },
-  "(300, 500]": {
-   "n": 2523,
-   "auc": 0.987,
-   "human_fpr": 0.0173,
-   "ai_tpr": 0.8318
-  },
-  "(500, 800]": {
-   "n": 4066,
-   "auc": 0.9945,
-   "human_fpr": 0.0172,
-   "ai_tpr": 0.9414
-  },
-  "(800, 1000000]": {
-   "n": 3018,
-   "auc": 0.9977,
-   "human_fpr": 0.0186,
-   "ai_tpr": 0.9766
-  }
- },
- "truncated_prefix": {
-  "100": {
-   "auc": 0.8777,
-   "human_fpr": 0.004,
-   "ai_tpr": 0.1922
-  },
-  "200": {
-   "auc": 0.94,
-   "human_fpr": 0.0044,
-   "ai_tpr": 0.4117
-  },
-  "300": {
-   "auc": 0.9672,
-   "human_fpr": 0.0062,
-   "ai_tpr": 0.6128
-  },
-  "500": {
-   "auc": 0.9846,
-   "human_fpr": 0.0118,
-   "ai_tpr": 0.8125
-  }
+  "claude_simple": 0.9191,
+  "claude_abstract": 0.9783,
+  "claude_report": 0.9647,
+  "gpt_report": 1.0,
+  "gemini_report": 0.95
  },
  "min_chars_reliable": 300,
  "sklearn_version": "1.9.1",
  "caveats": [
-  "학생 에세이·논문 말고 다른 장르(뉴스, 블로그, 메신저 등)는 시험 안 함",
-  "Claude·GPT-4o·Qwen·Solar·Llama 외 모델(Gemini 등)은 시험 안 함",
+  "학생 에세이·논문·보도자료·간행물·칼럼·기사·보고서 외 장르(블로그, 메신저, 소설 등)는 시험 안 함",
+  "GPT·Gemini 보고서는 각 20편뿐이라 수치가 흔들릴 수 있음",
+  "AI 초안을 사람이 고친 글은 시험 안 함",
   "한국어 전용"
  ],
  "min_chars_note": "300자 미만은 '판단 보류' 권장. 300자로 잘랐을 때 AUC 0.967, AI 탐지 61%; 500자 0.985, 81%",
- "normalization": "불필요 (char_wb가 공백·줄바꿈을 단어 경계로만 씀). 그대로 넣으면 됨"
+ "normalization": "불필요 (char_wb가 공백·줄바꿈을 단어 경계로만 씀). 그대로 넣으면 됨",
+ "version": "v2 (보고서 장르 추가, 2026-12-06)",
+ "zones_human_report": {
+  "n": 5400,
+  "ai": 0.0033,
+  "hold": 0.0046,
+  "human": 0.992
+ },
+ "unseen_model_test": {
+  "gpt_report": 1.0,
+  "gemini_report": 0.95,
+  "note": "GPT·Gemini를 학습에서 뺐을 때 탐지율 (각 20편)"
+ },
+ "checks": {
+  "heading_shortcut": "AI 보고서에서 소제목 줄을 지워도 AI 판정 100%, 사람 보고서에 번호 소제목을 붙여도 AI 판정 0% → 형식만 보고 판정하지 않음"
+ }
 }
