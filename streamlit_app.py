@@ -49,6 +49,16 @@ ZONE = {"ai": ("AI일 가능성 높음", "검증 세트에 있던 사람 그림 
         "hold": ("판단 보류", "사람 그림과 AI 그림이 함께 몰려 있는 점수대예요. 이 점수만 보고는 어느 쪽인지 말하기 어려워요."),
         "human": ("사람일 가능성 높음", "검증 세트에 있던 AI 그림 95%보다 점수가 낮아요. 사람이 그렸을 가능성이 커요. 다만 학습 때 보지 못한 생성기(예: NovelAI)로 만든 그림도 여기에 들어오곤 해요.")}
 pct = lambda f: f"{f*100:.1f}%"
+def metric_cards(rows):
+    """지표 카드: 이름 · 큰 값 · 뜻 · 측정 데이터. 화면이 좁으면 한 줄에 하나씩 쌓여서 잘리지 않음"""
+    import html as _h
+    card = lambda a, b, c, d: (f'<div style="border:1px solid #e5e7eb;border-radius:10px;padding:12px 14px">'
+                               f'<div style="font-size:14px;font-weight:700;color:#374151">{_h.escape(a)}</div>'
+                               f'<div style="font-size:28px;font-weight:700;color:#111;margin:2px 0 6px">{_h.escape(b)}</div>'
+                               f'<div style="font-size:14px;line-height:1.55;color:#374151">{_h.escape(c)}</div>'
+                               f'<div style="font-size:12.5px;line-height:1.5;color:#6b7280;margin-top:6px">측정: {_h.escape(d)}</div></div>')
+    return ('<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;font-family:inherit">'
+            + "".join(card(*r) for r in rows) + "</div>")
 per100 = lambda f: f"{f*100:.1f}" if f * 100 < 1 else f"{f*100:.0f}"  # 100개 중 몇 개
 
 st.title("AI 판별기")
@@ -105,13 +115,17 @@ with tab_img:
             st.caption(f"서버에서 {time.time()-t0:.1f}초")
         st.info("이 결과는 참고용이에요. 누군가의 그림을 AI라고 단정하는 근거로 쓰지 마세요.")
 
-    with st.expander("이 판별기에 대해"):
+    with st.expander("그림 판별기 성능과 설명 (AUC·탐지율·오탐률·미탐률)"):
         TH, TA = R["test_human"], R["test_ai"]
-        st.markdown(f"**시험 결과** 학습에 쓰지 않은 시험 세트(사람 그림 {TH['n']:,}장, SD·SDXL·FLUX AI 그림 {TA['n']:,}장)로 잰 값이에요.\n"
-                    f"- **AUC (구별 능력, 1점 만점)**: {R['test_auc_int8']:.3f}점. 사람 그림 하나와 AI 그림 하나를 아무렇게나 골랐을 때, AI 그림에 더 높은 점수를 줄 확률이에요. 0.5점이면 동전 던지기 수준이에요.\n"
-                    f"- **오탐률 (사람 그림을 ‘AI일 가능성 높음’으로 잘못 본 비율)**: {pct(TH['ai'])} (사람 그림 {TH['n']:,}장 중 {round(TH['ai']*TH['n']):,}장)\n"
-                    f"- **탐지율·재현율 (AI 그림을 ‘AI일 가능성 높음’으로 찾은 비율)**: {pct(TA['ai'])} (AI 그림 {TA['n']:,}장 중 {round(TA['ai']*TA['n']):,}장)\n"
-                    f"- **미탐률 (AI 그림을 ‘사람일 가능성 높음’으로 놓친 비율)**: {pct(TA['human'])} (AI 그림 {TA['n']:,}장 중 {round(TA['human']*TA['n']):,}장). 나머지는 ‘판단 보류’예요.")
+        tset = f"시험 세트 (학습에 안 쓴 그림: 사람 {TH['n']:,}장, SD·SDXL·FLUX AI {TA['n']:,}장)"
+        st.markdown("**성능 지표**")
+        st.html(metric_cards([
+            ("AUC (구별 능력)", f"{R['test_auc_int8']:.3f}", "사람 그림 1장과 AI 그림 1장을 골랐을 때 AI 그림에 더 높은 점수를 줄 확률. 1이 만점, 0.5는 동전 던지기", tset),
+            ("탐지율 (재현율)", pct(TA["ai"]), f"AI 그림을 ‘AI일 가능성 높음’으로 찾은 비율 ({TA['n']:,}장 중 {round(TA['ai']*TA['n']):,}장)", "시험 세트 AI 그림"),
+            ("오탐률", pct(TH["ai"]), f"사람 그림을 ‘AI일 가능성 높음’으로 잘못 본 비율 ({TH['n']:,}장 중 {round(TH['ai']*TH['n']):,}장)", "시험 세트 사람 그림"),
+            ("미탐률", pct(TA["human"]), f"AI 그림을 ‘사람일 가능성 높음’으로 놓친 비율 ({TA['n']:,}장 중 {round(TA['human']*TA['n']):,}장)", "시험 세트 AI 그림"),
+            ("판단 보류 비율", f"사람 {pct(TH['hold'])} · AI {pct(TA['hold'])}", "두 기준선 사이라 결론을 내지 않은 비율", "시험 세트"),
+        ]))
         st.markdown("**어떻게 판단하나요?**\n"
                     "- 사람 그림과 AI 그림 1만여 장으로 둘의 차이를 배웠어요.\n"
                     "- 그림마다 ‘AI 그림 같은 정도’를 점수로 매기고, 점수가 어느 구간에 드는지로 결과를 알려 줘요.\n"
@@ -271,16 +285,17 @@ with tab_txt:
                 with st.expander(f"{mark[zz]} {i}부분 · {TZONE[zz][0]} · {len(c):,}자"):
                     st.html(highlight_html(c, EX.explain(c)["words"]))
         st.info("이 결과는 참고용이에요. 누군가의 글을 AI라고 단정하는 근거로 쓰지 마세요.")
-    with st.expander("글 판별기에 대해"):
+    with st.expander("글 판별기 성능과 설명 (AUC·탐지율·오탐률·미탐률)"):
         HG2 = [("학생 에세이", "zones_human_essay"), ("논문 본문", "zones_human_paper"), ("보고서·보도자료·칼럼", "zones_human_report"),
                ("수치가 많은 논문", "zones_human_numeric"), ("머신러닝 논문", "zones_human_ml")]
         ZA = TI["zones_ai"]
-        st.markdown("**시험 결과** 5겹 교차검증으로 잰 값이에요. 글을 주제별로 다섯 묶음으로 나눠, 매번 한 묶음은 빼고 학습한 뒤 뺀 묶음으로 시험했어요 (300자 이상 글).\n"
-                    f"- **AUC (구별 능력, 1점 만점)**: {TI['cv_auc']:.3f}점. 사람 글 하나와 AI 글 하나를 아무렇게나 골랐을 때, AI 글에 더 높은 점수를 줄 확률이에요. 0.5점이면 동전 던지기 수준이에요.\n"
-                    "- **오탐률 (사람 글을 ‘AI일 가능성 높음’으로 잘못 본 비율)**\n"
-                    + "".join(f"    - {nm}: {TI[k]['ai']*100:.1f}% ({TI[k]['n']:,}편 중 {round(TI[k]['ai']*TI[k]['n']):,}편)\n" for nm, k in HG2 if k in TI)
-                    + f"- **탐지율·재현율 (AI 글을 ‘AI일 가능성 높음’으로 찾은 비율)**: {ZA['ai']*100:.1f}% (AI 글 {ZA['n']:,}편 중 {round(ZA['ai']*ZA['n']):,}편)\n"
-                    f"- **미탐률 (AI 글을 ‘사람일 가능성 높음’으로 놓친 비율)**: {ZA['human']*100:.1f}% (AI 글 {ZA['n']:,}편 중 {round(ZA['human']*ZA['n']):,}편). 나머지는 ‘판단 보류’예요.")
+        cv = "5겹 교차검증 (주제별 다섯 묶음 중 학습에 안 쓴 묶음, 300자 이상)"
+        rows = [("AUC (구별 능력)", f"{TI['cv_auc']:.3f}", "사람 글 1편과 AI 글 1편을 골랐을 때 AI 글에 더 높은 점수를 줄 확률. 1이 만점, 0.5는 동전 던지기", cv),
+                ("탐지율 (재현율)", f"{ZA['ai']*100:.1f}%", f"AI 글을 ‘AI일 가능성 높음’으로 찾은 비율 ({ZA['n']:,}편 중 {round(ZA['ai']*ZA['n']):,}편)", "AI 글 (KatFish·Claude·GPT·Gemini)")]
+        rows += [(f"오탐률 · {nm}", f"{TI[k]['ai']*100:.1f}%", f"사람이 쓴 글({nm})을 ‘AI일 가능성 높음’으로 잘못 본 비율 ({TI[k]['n']:,}편 중 {round(TI[k]['ai']*TI[k]['n']):,}편)", "AI Hub 사람 글") for nm, k in HG2 if k in TI]
+        rows += [("미탐률", f"{ZA['human']*100:.1f}%", f"AI 글을 ‘사람일 가능성 높음’으로 놓친 비율 ({ZA['n']:,}편 중 {round(ZA['human']*ZA['n']):,}편)", "AI 글")]
+        st.markdown("**성능 지표**")
+        st.html(metric_cards(rows))
         st.markdown("**어떻게 판단하나요?** 글을 1글자에서 4글자짜리 조각으로 나눠 어떤 조각이 얼마나 자주 나오는지 세고, 사람 글과 AI 글의 차이를 배운 분류기(로지스틱 회귀)로 점수를 매겨요.")
         st.markdown("**무엇을 배웠나요?** 사람 글은 AI Hub 학생 에세이, 논문 본문(수치가 많은 공학·자연과학 구간, 머신러닝 논문 포함), 보도자료·간행물·칼럼·기사·연설문이에요. AI 글은 GPT-4o·Qwen2-72B·Solar-mini·Llama 3.1-70B(KatFish 데이터), Claude가 여러 말투와 장르(에세이·논문 초록·보도자료·기사·보고서·수치가 많은 실험 결과)로 쓴 글, GPT·Gemini 최신 모델이 쓴 보고서 각 20편이에요.")
         st.markdown("**한계**\n" + "".join(f"- {c}\n" for c in TI["caveats"]) + "- 개인 과제로 만든 것이라 틀릴 수 있어요.")
