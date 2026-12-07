@@ -1,0 +1,12 @@
+{
+  "method": "3x3 tiles (short side resized to at most 672, min 224), JPEG90, mean of 9 tile scores",
+  "hi": 0.519, "lo": 0.519,
+  "threshold_rule": "hi = 95th percentile of validation human scores; lo = min(5th pct of validation AI, hi) -> collapsed to hi, so no hold zone",
+  "val": {"human_n": 200, "ai_n": 200},
+  "test_auc": 0.9902,
+  "test_human": {"ai": 0.048, "hold": 0.0, "human": 0.952, "n": 250},
+  "test_ai": {"ai": 0.964, "hold": 0.0, "human": 0.036, "n": 250},
+  "novelai": {"ai": 0.4067, "hold": 0.0, "human": 0.5933, "n": 300},
+  "center_same_sample": {"test_auc": 0.9403, "fpr": 0.032, "tpr": 0.748, "miss": 0.072, "novelai_ai": 0.1833},
+  "source": "Kaggle CPU run 2026-12-07, site int8 ONNX, AniPro ID split seed 42 (sampled), NovelAI v5 300"
+}

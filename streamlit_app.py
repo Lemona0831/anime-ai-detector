@@ -1,5 +1,5 @@
 # 애니 그림 AI 판별기 (서버판, Streamlit Community Cloud)
-# 브라우저판과 같은 int8 ONNX 모델·같은 전처리·같은 기준점을 써서, 사이트의 오판 비율이 그대로 맞음
+# 브라우저판과 같은 int8 ONNX 모델. 그림은 3×3 조각 평균으로 판정 (기준선·수치는 image_tiles_info.json)
 import io, json, os, time
 import numpy as np, streamlit as st, onnxruntime as ort
 from PIL import Image, ImageFilter
@@ -22,32 +22,46 @@ def load():
     sess = ort.InferenceSession(hf_hub_download(REPO, "model_int8.onnx"), so, providers=["CPUExecutionProvider"])
     return sess, json.load(open(hf_hub_download(REPO, "web_info.json")))
 
+TI_IMG = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "image_tiles_info.json")))
+
+def jpeg90(im):
+    buf = io.BytesIO(); im.save(buf, "JPEG", quality=90); buf.seek(0)
+    return Image.open(buf).convert("RGB")
+
 def preprocess(raw):
-    """학습 데이터와 같은 전처리: 투명 → 흰 배경, 짧은 변 256 BICUBIC, 가운데 224, JPEG 90"""
+    """조각 방식 전처리: 투명 → 흰 배경, 짧은 변을 672 이하로 줄이고(최소 224) JPEG 90, 가로·세로 3칸씩 224×224 조각 9개"""
     im = Image.open(io.BytesIO(raw))
     if im.width * im.height > 60e6: raise ValueError("그림이 너무 커요")
     im = im.convert("RGBA")
     bg = Image.new("RGB", im.size, (255, 255, 255)); bg.paste(im, mask=im.split()[3]); im = bg
-    s = 256 / min(im.size); W, H = max(224, round(im.width * s)), max(224, round(im.height * s))
-    im = im.resize((W, H), Image.BICUBIC)
-    l, t = (W - 224) // 2, (H - 224) // 2
-    im = im.crop((l, t, l + 224, t + 224))
-    buf = io.BytesIO(); im.save(buf, "JPEG", quality=90); buf.seek(0)
-    return Image.open(buf).convert("RGB")
+    s = max(min(1.0, 672 / min(im.size)), 224 / min(im.size))
+    if abs(s - 1) > 1e-6: im = im.resize((max(224, round(im.width * s)), max(224, round(im.height * s))), Image.BICUBIC)
+    im = jpeg90(im); a = np.asarray(im); H, W = a.shape[:2]
+    ys = sorted({0, (H - 224) // 2, H - 224}); xs = sorted({0, (W - 224) // 2, W - 224})
+    boxes = [(x, y) for y in ys for x in xs]
+    return im, [a[y:y + 224, x:x + 224] for x, y in boxes], boxes
 
-def heatmap(img, patch):
-    p = np.asarray(patch, np.float32).reshape(16, 16); p = (p - p.min()) / max(1e-6, float(p.max() - p.min()))
-    h = Image.fromarray((p * 255).astype(np.uint8)).resize((252, 252), Image.BICUBIC).crop((14, 14, 238, 238)).filter(ImageFilter.GaussianBlur(6))
+def heatmap(img, patches, boxes):
+    """조각 9개의 히트맵을 원래 자리에 붙여 그림 전체 히트맵으로 (겹치는 곳은 평균)"""
+    a = np.asarray(img, np.float32); H, W = a.shape[:2]
+    acc = np.zeros((H, W), np.float32); cnt = np.zeros((H, W), np.float32)
+    ps = [np.asarray(p, np.float32).reshape(16, 16) for p in patches]
+    lo_, hi_ = min(float(p.min()) for p in ps), max(float(p.max()) for p in ps)
+    for p, (x, y) in zip(ps, boxes):
+        q = (p - lo_) / max(1e-6, hi_ - lo_)
+        t = Image.fromarray((q * 255).astype(np.uint8)).resize((252, 252), Image.BICUBIC).crop((14, 14, 238, 238))
+        acc[y:y + 224, x:x + 224] += np.asarray(t, np.float32) / 255; cnt[y:y + 224, x:x + 224] += 1
+    h = Image.fromarray((acc / np.maximum(cnt, 1) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(6))
     h = np.asarray(h, np.float32)[..., None] / 255
     stops = np.array([[0, 13, 8, 40], [.35, 110, 40, 140], [.65, 230, 90, 80], [1, 252, 230, 120]], np.float32)
     col = np.stack([np.interp(h[..., 0], stops[:, 0], stops[:, k]) for k in (1, 2, 3)], -1)
-    gray = (np.asarray(img, np.float32) @ np.array([.299, .587, .114], np.float32))[..., None] * .55
-    a = .25 + .6 * h
-    return Image.fromarray(np.clip(gray * (1 - a) + col * a, 0, 255).astype(np.uint8))
+    gray = (a @ np.array([.299, .587, .114], np.float32))[..., None] * .55
+    al = .25 + .6 * h
+    return Image.fromarray(np.clip(gray * (1 - al) + col * al, 0, 255).astype(np.uint8))
 
 ZONE = {"ai": ("AI일 가능성 높음", "검증 세트에 있던 사람 그림 95%보다 점수가 높아요. AI로 만들었거나 일부를 AI로 고친 그림일 가능성이 커요."),
         "hold": ("판단 보류", "사람 그림과 AI 그림이 함께 몰려 있는 점수대예요. 이 점수만 보고는 어느 쪽인지 말하기 어려워요."),
-        "human": ("사람일 가능성 높음", "검증 세트에 있던 AI 그림 95%보다 점수가 낮아요. 사람이 그렸을 가능성이 커요. 다만 학습 때 보지 못한 생성기(예: NovelAI)로 만든 그림도 여기에 들어오곤 해요.")}
+        "human": ("사람일 가능성 높음", "점수가 기준선 이하예요. 사람이 그렸을 가능성이 커요. 다만 학습 때 보지 못한 생성기(예: NovelAI)로 만든 그림도 여기에 들어오곤 해요.")}
 pct = lambda f: f"{f*100:.1f}%"
 def metric_cards(rows):
     """지표 카드: 이름 · 큰 값 · 뜻 · 측정 데이터. 화면이 좁으면 한 줄에 하나씩 쌓여서 잘리지 않음"""
@@ -72,80 +86,82 @@ from text_explain import score_bar_html
 
 with tab_img:
     sess, R = load()
+    T = TI_IMG
     f = st.file_uploader("그림을 끌어다 놓거나 눌러서 고르세요 (PNG·JPG·WEBP, 최대 15MB). 올리면 바로 판별해요.", type=["png", "jpg", "jpeg", "webp", "bmp", "gif"])
     img = None
     if f is not None:
         raw = f.getvalue()
         if len(raw) > 15 * 1024 * 1024: st.error("15MB가 넘어요. 15MB 이하 파일로 다시 올려 주세요.")
         else:
-            try: img = preprocess(raw)
+            try: img, tiles, boxes = preprocess(raw)
             except Exception: st.error("그림 파일이 아니에요. PNG·JPG·WEBP 파일을 올려 주세요.")
     if img is not None:
-        t0 = time.time()
-        logit, patch = sess.run(None, {"image": np.asarray(img, np.float32)[None]})
-        lg = float(np.ravel(logit)[0]); hi, lo = R["hi"], R["lo"]
+        t0 = time.time(); scores, patches = [], []
+        with st.spinner(f"그림을 조각 {len(tiles)}개로 나눠 하나씩 보는 중이에요 (10초쯤 걸려요)"):
+            for t in tiles:
+                logit, patch = sess.run(None, {"image": np.asarray(t, np.float32)[None]})
+                scores.append(float(np.ravel(logit)[0])); patches.append(patch)
+        lg = float(np.mean(scores)); hi, lo = T["hi"], T["lo"]
         z = "ai" if lg > hi else "human" if lg <= lo else "hold"
-        pa, ph = R["test_ai"][z], R["test_human"][z]; post = pa / (pa + ph) if pa + ph > 0 else .5
+        H, A = T["test_human"], T["test_ai"]
+        pa, ph = A[z], H[z]; post = pa / (pa + ph) if pa + ph > 0 else .5
         st.subheader(ZONE[z][0])
-        # 핵심 한 문장 + 숫자 하나: 이 판정이 틀릴 수 있는 정도
-        H, A = R["test_human"], R["test_ai"]
         if z == "ai":
             st.markdown(f"사람이 그린 그림인데도 이렇게 나오는 경우는 **100장 중 {H['ai']*100:.0f}장 정도**예요.")
-            st.caption(f"오탐률(사람 그림을 AI로 잘못 본 비율) {pct(H['ai'])} · 시험 세트 사람 그림 {H['n']:,}장 중 {round(H['ai']*H['n']):,}장 · 시험 세트는 학습에 쓰지 않은 그림이에요.")
-        elif z == "human":
-            st.markdown(f"AI 그림인데도 이렇게 나오는 경우는 **100장 중 {A['human']*100:.0f}장 정도**예요. "
-                        "다만 판별기가 배우지 않은 생성기(NovelAI 등)로 만든 그림은 이보다 훨씬 자주 이렇게 나와요.")
-            st.caption(f"미탐률(AI 그림을 사람 쪽으로 놓친 비율) {pct(A['human'])} · 시험 세트 AI 그림(SD·SDXL·FLUX) {A['n']:,}장 중 {round(A['human']*A['n']):,}장 · 시험 세트는 학습에 쓰지 않은 그림이에요.")
+            st.caption(f"오탐률(사람 그림을 AI로 잘못 본 비율) {pct(H['ai'])} · 시험 세트 사람 그림 {H['n']:,}장 중 {round(H['ai']*H['n']):,}장 · 시험 세트는 학습에도 기준선을 정하는 데도 쓰지 않은 그림이에요.")
         else:
-            st.markdown(f"사람 그림과 AI 그림이 둘 다 자주 받는 중간 점수예요 (시험 세트에서 사람 그림 {H['n']:,}장 중 {round(H['hold']*H['n']):,}장({pct(H['hold'])}), AI 그림 {A['n']:,}장 중 {round(A['hold']*A['n']):,}장({pct(A['hold'])})이 여기 들어왔어요). 이 결과만으로는 어느 쪽인지 말하기 어려워요.")
+            st.markdown(f"AI 그림인데도 이렇게 나오는 경우는 **100장 중 {A['human']*100:.0f}장 정도**예요. "
+                        f"다만 판별기가 배우지 않은 생성기로 만든 그림은 훨씬 자주 이렇게 나와요 (NovelAI 그림은 {T['novelai']['n']}장 중 {round(T['novelai']['human']*T['novelai']['n'])}장).")
+            st.caption(f"미탐률(AI 그림을 사람 쪽으로 놓친 비율) {pct(A['human'])} · 시험 세트 AI 그림(SD·SDXL·FLUX) {A['n']:,}장 중 {round(A['human']*A['n']):,}장 · 시험 세트는 학습에도 기준선을 정하는 데도 쓰지 않은 그림이에요.")
         st.html(score_bar_html(lg, lo, hi, -5.0, 5.0))
         c1, c2 = st.columns(2)
-        c1.image(img, caption="판별기가 본 부분 (그림 가운데)", use_container_width=True)
-        c2.image(heatmap(img, patch), caption="밝을수록 AI 쪽으로 본 곳", use_container_width=True)
-        st.caption("지금은 그림의 가운데 정사각형만 봐요. 밝은 곳이 꼭 AI 흔적이라는 뜻은 아니에요.")
+        c1.image(img, caption="판별기가 본 그림 (전체)", use_container_width=True)
+        c2.image(heatmap(img, patches, boxes), caption="밝을수록 AI 쪽으로 본 곳", use_container_width=True)
+        st.caption(f"그림 전체를 가로·세로 3칸씩 조각 {len(tiles)}개로 나눠 각각 점수를 매기고, 그 평균으로 판정해요. 밝은 곳이 꼭 AI 흔적이라는 뜻은 아니에요.")
         with st.expander("숫자 자세히 보기"):
             st.markdown(f"**시험 결과** 판별기가 배울 때 보지 않은 그림으로 시험했을 때, ‘{ZONE[z][0]}’이 나온 비율이에요.\n"
-                        + "".join(f"- {name}: {R[k]['n']:,}장 중 {round(R[k][z]*R[k]['n']):,}장 ({pct(R[k][z])})\n"
-                                  for k, name in (("test_human", "사람이 그린 그림"), ("test_ai", "AI 그림"), ("novelai", "학습에 없던 생성기 그림")) if k in R))
+                        + "".join(f"- {name}: {T[k]['n']:,}장 중 {round(T[k][z]*T[k]['n']):,}장 ({pct(T[k][z])})\n"
+                                  for k, name in (("test_human", "사람이 그린 그림"), ("test_ai", "AI 그림 (SD·SDXL·FLUX)"), ("novelai", "학습에 없던 생성기 그림 (NovelAI)")) if k in T))
             if pa + ph > 0:
-                st.markdown(f"**AI 그림일 확률(사후 확률)** 시험 세트에서 같은 구간에 들어온 사람 그림 비율과 AI 그림 비율로 계산했어요. 사람 그림과 AI 그림이 같은 수만큼 들어온다고 치면, 이 결과를 받은 그림 중 AI 그림 비율은 **{round(post*100)}%** 정도예요. 실제로 AI 그림이 더 드물면 이 숫자는 더 낮아져요.")
-            st.markdown(f"**점수와 기준선** 판별기는 그림마다 ‘AI 그림 같은 정도’를 점수로 매겨요 (이 그림은 {lg:.2f}점). "
-                        f"{lo:.2f}점 이하는 ‘사람일 가능성 높음’, {hi:.2f}점 초과는 ‘AI일 가능성 높음’, 그 사이는 ‘판단 보류’예요. "
-                        f"이 두 선은 사람 그림 100장 중 95장이 {hi:.2f}점 아래에, AI 그림 100장 중 95장이 {lo:.2f}점 위에 오도록 그었어요. 기준선은 학습에도 시험에도 쓰지 않은 검증 세트 그림으로 정했어요.")
+                st.markdown(f"**AI 그림일 확률(사후 확률)** 시험 세트에서 같은 결과를 받은 사람 그림 비율과 AI 그림 비율로 계산했어요. 사람 그림과 AI 그림이 같은 수만큼 들어온다고 치면, 이 결과를 받은 그림 중 AI 그림 비율은 **{round(post*100)}%** 정도예요. 실제로 AI 그림이 더 드물면 이 숫자는 더 낮아져요.")
+            st.markdown(f"**점수와 기준선** 조각마다 ‘AI 그림 같은 정도’를 점수로 매기고 평균을 냈어요 (이 그림은 {lg:.2f}점, 조각 점수 {min(scores):.2f}~{max(scores):.2f}점). "
+                        f"{hi:.2f}점 초과면 ‘AI일 가능성 높음’, 이하면 ‘사람일 가능성 높음’이에요. "
+                        f"이 선은 검증 세트 사람 그림 100장 중 95장이 그 아래에 오도록 그었어요. 검증 세트에서는 AI 그림 95%가 이미 이 선 위에 있어서, 따로 ‘판단 보류’ 구간을 두지 않았어요.")
             st.caption(f"서버에서 {time.time()-t0:.1f}초")
         st.info("이 결과는 참고용이에요. 누군가의 그림을 AI라고 단정하는 근거로 쓰지 마세요.")
 
     with st.expander("그림 판별기 성능과 설명 (AUC·탐지율·오탐률·미탐률)"):
-        TH, TA = R["test_human"], R["test_ai"]
-        tset = f"시험 세트 (학습에 안 쓴 그림: 사람 {TH['n']:,}장, SD·SDXL·FLUX AI {TA['n']:,}장)"
-        st.markdown("**성능 지표**")
+        TH, TA, TN = T["test_human"], T["test_ai"], T["novelai"]
+        tset = f"시험 세트 (학습·기준선에 안 쓴 그림: 사람 {TH['n']:,}장, SD·SDXL·FLUX AI {TA['n']:,}장)"
+        st.markdown("**성능 지표** (조각 평균 방식)")
         st.html(metric_cards([
-            ("AUC (구별 능력)", f"{R['test_auc_int8']:.3f}", "사람 그림 1장과 AI 그림 1장을 골랐을 때 AI 그림에 더 높은 점수를 줄 확률. 1이 만점, 0.5는 동전 던지기", tset),
+            ("AUC (구별 능력)", f"{T['test_auc']:.3f}", "사람 그림 1장과 AI 그림 1장을 골랐을 때 AI 그림에 더 높은 점수를 줄 확률. 1이 만점, 0.5는 동전 던지기", tset),
             ("탐지율 (재현율)", pct(TA["ai"]), f"AI 그림을 ‘AI일 가능성 높음’으로 찾은 비율 ({TA['n']:,}장 중 {round(TA['ai']*TA['n']):,}장)", "시험 세트 AI 그림"),
             ("오탐률", pct(TH["ai"]), f"사람 그림을 ‘AI일 가능성 높음’으로 잘못 본 비율 ({TH['n']:,}장 중 {round(TH['ai']*TH['n']):,}장)", "시험 세트 사람 그림"),
             ("미탐률", pct(TA["human"]), f"AI 그림을 ‘사람일 가능성 높음’으로 놓친 비율 ({TA['n']:,}장 중 {round(TA['human']*TA['n']):,}장)", "시험 세트 AI 그림"),
-            ("판단 보류 비율", f"사람 {pct(TH['hold'])} · AI {pct(TA['hold'])}", "두 기준선 사이라 결론을 내지 않은 비율", "시험 세트"),
+            ("NovelAI 탐지율", pct(TN["ai"]), f"학습에 없던 생성기 NovelAI 그림을 AI로 찾은 비율 ({TN['n']:,}장 중 {round(TN['ai']*TN['n']):,}장)", "NovelAI v5 그림"),
         ]))
+        C = T["center_same_sample"]
+        st.caption(f"예전 방식(그림 가운데만 보기)은 같은 그림으로 쟀을 때 AUC {C['test_auc']:.3f}, 탐지율 {pct(C['tpr'])}, 오탐률 {pct(C['fpr'])}, NovelAI 탐지율 {pct(C['novelai_ai'])}였어요. 시험 그림 수가 사람·AI 각 {TH['n']}장으로 적어서, 오탐률 차이(몇 장)는 우연일 수도 있어요.")
         st.markdown("**어떻게 판단하나요?**\n"
                     "- 사람 그림과 AI 그림 1만여 장으로 둘의 차이를 배웠어요.\n"
-                    "- 그림마다 ‘AI 그림 같은 정도’를 점수로 매기고, 점수가 어느 구간에 드는지로 결과를 알려 줘요.\n"
+                    "- 올린 그림을 가로·세로 3칸씩 9조각으로 나눠 조각마다 ‘AI 그림 같은 정도’를 점수로 매기고, 평균 점수로 결과를 알려 줘요.\n"
                     "- 그림을 보는 눈은 공개 AI 모델 CLIP을 빌려 썼어요.")
-        st.markdown("**세 구간은 어떻게 나눴나요?**\n"
+        st.markdown("**기준선은 어떻게 정했나요?**\n"
                     "- 사람 그림 100장 중 95장은 ‘AI일 가능성 높음’에 들지 않도록 선을 그었어요.\n"
-                    "- AI 그림 100장 중 95장은 ‘사람일 가능성 높음’에 들지 않도록 선을 그었어요.\n"
-                    "- 두 선 사이는 둘이 섞여 있어서 ‘판단 보류’예요.")
+                    f"- 기준선은 학습에도 시험에도 쓰지 않은 검증 세트(사람 {T['val']['human_n']}장, AI {T['val']['ai_n']}장)로 정했어요.")
         st.markdown("**어떤 AI 그림을 배웠나요?** Stable Diffusion(SD·SDXL)과 FLUX.1로 만든 애니메이션풍 그림이에요. 처음부터 AI로 만든 그림과, 사람 그림 일부만 AI로 고친 그림이 섞여 있어요.")
         st.markdown("**한계**\n"
                     "- 개인 과제로 만든 것이라 데이터가 많지 않고, 틀릴 수 있어요.\n"
-                    "- ComfyUI·NovelAI·GPT Image 등 배우지 않은 생성기로 만든 그림은 더 자주 틀려요.")
+                    "- ComfyUI·NovelAI·GPT Image 등 배우지 않은 생성기로 만든 그림은 더 자주 틀려요. NovelAI 그림은 절반 넘게 놓쳐요.")
         st.caption("올린 그림은 저장하지 않고, 판정 후 바로 버려요.")
         st.caption("인공지능 기말 프로젝트 · UI 요소: Lucian UX/UI Prompt (MIT 라이선스)")
 
     with st.expander("기술 설명 (보고서·개발자용)"):
         st.markdown("**모델** 미리 학습된 CLIP ViT-L/14에서 12·16·20·24번째 층 특징을 꺼내 이어 붙이고, 그 위에 로지스틱 회귀 하나만 학습했어요. CLIP 가중치는 그대로 두었어요. ONNX로 바꾸고 int8로 줄였으며, 숫자와 기준선은 모두 이 int8 모델로 직접 잰 값이에요.")
-        st.markdown("**기준선** 검증 세트에서 사람 그림 점수의 상위 5% 지점을 ‘AI일 가능성 높음’ 기준선으로, AI 그림 점수의 하위 5% 지점을 ‘사람일 가능성 높음’ 기준선으로 잡았어요. ‘AI 그림일 확률’은 시험 세트에서 같은 구간에 들어온 AI·사람 그림 비율로, 두 그림이 반반이라고 가정해 계산해요.")
-        st.markdown("**전처리** 투명한 부분은 흰 배경으로 채우고, 짧은 변을 256으로 줄인 뒤 가운데 224×224를 잘라 JPEG 품질 90으로 저장해요. 그래서 큰 그림은 가운데 정사각형만 봐요.")
-        st.markdown("**히트맵** 그림을 14×14 픽셀 조각 256개로 나누고, 조각마다 CLIP 중간 층 특징을 분류기의 ‘AI 방향’으로 투영한 값이에요.")
+        st.markdown("**전처리(조각 방식)** 투명한 부분은 흰 배경으로 채우고, 짧은 변이 672보다 크면 672로 줄인 뒤(224보다 작으면 224로 키움) JPEG 품질 90으로 저장해요. 그다음 가로·세로 각각 처음·가운데·끝 위치에서 224×224 조각을 잘라 9개를 만들고, 조각 점수의 평균을 그림 점수로 써요. 모델은 다시 학습하지 않았어요.")
+        st.markdown(f"**기준선** 검증 세트 사람 그림의 조각 평균 점수 상위 5% 지점({hi:.3f})이에요. AI 그림 하위 5% 지점이 이보다 높아서 두 선이 하나로 합쳐졌어요.")
+        st.markdown("**히트맵** 조각마다 14×14 픽셀 칸 256개의 CLIP 중간 층 특징을 분류기의 ‘AI 방향’으로 투영하고, 9조각을 원래 자리에 붙였어요 (겹치는 곳은 평균).")
 
 # ---------------- 글 탭: 한국어 AI 글 탐지 (글자 TF-IDF + 로지스틱 회귀) ----------------
 TEXT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "text_model")
