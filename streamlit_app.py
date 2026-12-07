@@ -7,6 +7,14 @@ from huggingface_hub import hf_hub_download
 
 REPO = os.environ.get("MODEL_REPO", "lemona05/anime-ai-detector")
 st.set_page_config(page_title="AI 판별기 (그림·글)", page_icon="🔎", layout="centered")
+# 가독성: 본문 글자·줄 간격을 키우고, 설명(caption)을 너무 흐리지 않게
+st.markdown("""<style>
+.stMarkdown p, .stMarkdown li { font-size: 1.05rem; line-height: 1.75; }
+[data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p { color: #4b5563 !important; opacity: 1 !important; font-size: 0.92rem; line-height: 1.65; }
+h3 { margin-top: 1.4rem !important; }
+[data-testid="stExpander"] summary p { font-weight: 600; font-size: 1rem; }
+.stTabs [data-baseweb="tab"] p { font-size: 1.1rem; font-weight: 600; }
+</style>""", unsafe_allow_html=True)
 
 @st.cache_resource(show_spinner="모델을 불러오는 중이에요 (처음 한 번, 약 1분)")
 def load():
@@ -44,15 +52,17 @@ pct = lambda f: f"{f*100:.1f}%"
 per100 = lambda f: f"{f*100:.1f}" if f * 100 < 1 else f"{f*100:.0f}"  # 100개 중 몇 개
 
 st.title("AI 판별기")
-st.caption("그림 탭은 애니메이션풍 그림을, 글 탭은 한국어 글을 사람이 썼는지 AI가 만들었는지 판단해요. 참고용 보조 도구예요. 누군가의 그림이나 글을 AI라고 단정하는 근거로 쓰지 마세요.")
+st.markdown("사람이 만들었는지 AI가 만들었는지 판단해 주는 **참고용** 도구예요.\n"
+            "- **그림** 탭: 애니메이션풍 그림\n"
+            "- **글** 탭: 한국어 글 (붙여 넣기, 또는 한글·워드·PDF 파일)")
+st.caption("누군가의 그림이나 글을 AI라고 단정하는 근거로 쓰지 마세요.")
 tab_img, tab_txt = st.tabs(["그림", "글"])
 
 from text_explain import score_bar_html
 
 with tab_img:
     sess, R = load()
-    st.markdown("**a. 그림 업로드**")
-    f = st.file_uploader("이 구역에 이미지를 끌어다 놓으세요. 즉시 분석을 시작합니다. 찾아보기(PNG·JPG·WEBP / 최대 15MB)", type=["png", "jpg", "jpeg", "webp", "bmp", "gif"])
+    f = st.file_uploader("그림을 끌어다 놓거나 눌러서 고르세요 (PNG·JPG·WEBP, 최대 15MB). 올리면 바로 판별해요.", type=["png", "jpg", "jpeg", "webp", "bmp", "gif"])
     img = None
     if f is not None:
         raw = f.getvalue()
@@ -71,41 +81,50 @@ with tab_img:
         H, A = R["test_human"], R["test_ai"]
         if z == "ai":
             st.markdown(f"사람이 그린 그림인데도 이렇게 나오는 경우는 **100장 중 {H['ai']*100:.0f}장 정도**예요.")
+            st.caption(f"오탐률(사람 그림을 AI로 잘못 본 비율) {pct(H['ai'])} · 시험 세트 사람 그림 {H['n']:,}장 중 {round(H['ai']*H['n']):,}장 · 시험 세트는 학습에 쓰지 않은 그림이에요.")
         elif z == "human":
             st.markdown(f"AI 그림인데도 이렇게 나오는 경우는 **100장 중 {A['human']*100:.0f}장 정도**예요. "
                         "다만 판별기가 배우지 않은 생성기(NovelAI 등)로 만든 그림은 이보다 훨씬 자주 이렇게 나와요.")
+            st.caption(f"미탐률(AI 그림을 사람 쪽으로 놓친 비율) {pct(A['human'])} · 시험 세트 AI 그림(SD·SDXL·FLUX) {A['n']:,}장 중 {round(A['human']*A['n']):,}장 · 시험 세트는 학습에 쓰지 않은 그림이에요.")
         else:
-            st.markdown(f"사람 그림과 AI 그림이 둘 다 자주 받는 중간 점수예요 (사람 그림 100장 중 {H['hold']*100:.0f}장, AI 그림 100장 중 {A['hold']*100:.0f}장이 여기 들어와요). 이 결과만으로는 어느 쪽인지 말하기 어려워요.")
+            st.markdown(f"사람 그림과 AI 그림이 둘 다 자주 받는 중간 점수예요 (시험 세트에서 사람 그림 {H['n']:,}장 중 {round(H['hold']*H['n']):,}장({pct(H['hold'])}), AI 그림 {A['n']:,}장 중 {round(A['hold']*A['n']):,}장({pct(A['hold'])})이 여기 들어왔어요). 이 결과만으로는 어느 쪽인지 말하기 어려워요.")
         st.html(score_bar_html(lg, lo, hi, -5.0, 5.0))
-        st.caption("검은 막대가 이 그림의 위치예요. 초록은 ‘사람일 가능성 높음’, 회색은 ‘판단 보류’, 빨강은 ‘AI일 가능성 높음’ 구간이에요.")
+        c1, c2 = st.columns(2)
+        c1.image(img, caption="판별기가 본 부분 (그림 가운데)", use_container_width=True)
+        c2.image(heatmap(img, patch), caption="밝을수록 AI 쪽으로 본 곳", use_container_width=True)
+        st.caption("지금은 그림의 가운데 정사각형만 봐요. 밝은 곳이 꼭 AI 흔적이라는 뜻은 아니에요.")
         with st.expander("숫자 자세히 보기"):
             st.markdown(f"**시험 결과** 판별기가 배울 때 보지 않은 그림으로 시험했을 때, ‘{ZONE[z][0]}’이 나온 비율이에요.\n"
                         + "".join(f"- {name}: {R[k]['n']:,}장 중 {round(R[k][z]*R[k]['n']):,}장 ({pct(R[k][z])})\n"
                                   for k, name in (("test_human", "사람이 그린 그림"), ("test_ai", "AI 그림"), ("novelai", "학습에 없던 생성기 그림")) if k in R))
             if pa + ph > 0:
-                st.markdown(f"**AI 그림일 확률** 사람 그림과 AI 그림이 같은 수만큼 들어온다고 치면, 이 결과를 받은 그림 중 AI 그림 비율은 **{round(post*100)}%** 정도예요. 실제로 AI 그림이 더 드물면 이 숫자는 더 낮아져요.")
+                st.markdown(f"**AI 그림일 확률(사후 확률)** 시험 세트에서 같은 구간에 들어온 사람 그림 비율과 AI 그림 비율로 계산했어요. 사람 그림과 AI 그림이 같은 수만큼 들어온다고 치면, 이 결과를 받은 그림 중 AI 그림 비율은 **{round(post*100)}%** 정도예요. 실제로 AI 그림이 더 드물면 이 숫자는 더 낮아져요.")
             st.markdown(f"**점수와 기준선** 판별기는 그림마다 ‘AI 그림 같은 정도’를 점수로 매겨요 (이 그림은 {lg:.2f}점). "
                         f"{lo:.2f}점 이하는 ‘사람일 가능성 높음’, {hi:.2f}점 초과는 ‘AI일 가능성 높음’, 그 사이는 ‘판단 보류’예요. "
-                        f"이 두 선은 사람 그림 100장 중 95장이 {hi:.2f}점 아래에, AI 그림 100장 중 95장이 {lo:.2f}점 위에 오도록 그었어요.")
+                        f"이 두 선은 사람 그림 100장 중 95장이 {hi:.2f}점 아래에, AI 그림 100장 중 95장이 {lo:.2f}점 위에 오도록 그었어요. 기준선은 학습에도 시험에도 쓰지 않은 검증 세트 그림으로 정했어요.")
             st.caption(f"서버에서 {time.time()-t0:.1f}초")
         st.info("이 결과는 참고용이에요. 누군가의 그림을 AI라고 단정하는 근거로 쓰지 마세요.")
-        c1, c2 = st.columns(2)
-        c1.image(img, caption="모델이 본 그림 (가운데 224×224)", use_container_width=True)
-        c2.image(heatmap(img, patch), caption="밝을수록 AI 쪽에 가까운 부분", use_container_width=True)
-        st.caption("밝은 곳일수록 이 그림 안에서 판별기가 ‘AI 그림 같다’고 더 강하게 본 부분이에요. 다만 밝다고 해서 그 자리에 꼭 AI 흔적이 있다는 뜻은 아니에요. 큰 그림은 가운데 정사각형 부분만 봐요.")
 
     with st.expander("이 판별기에 대해"):
-        st.markdown("**시험 결과** (배울 때 보지 않은 그림으로 시험)\n"
-                    f"- 사람이 그린 그림 100장 중 **{per100(R['test_human']['ai'])}장**을 ‘AI일 가능성 높음’으로 잘못 봤어요.\n"
-                    f"- AI 그림 100장 중 **{per100(R['test_ai']['ai'])}장**을 ‘AI일 가능성 높음’으로 제대로 찾았어요.\n"
-                    f"- AI 그림 100장 중 **{per100(R['test_ai']['human'])}장**은 ‘사람일 가능성 높음’으로 놓쳤어요. 나머지는 ‘판단 보류’예요.")
-        st.caption(f"위 숫자는 판별기가 배울 때 보지 않은 그림 {R['test_human']['n']+R['test_ai']['n']:,}장(사람 그림 {R['test_human']['n']:,}장, AI 그림 {R['test_ai']['n']:,}장)으로 시험해서 얻은 결과예요. 사람 그림과 AI 그림을 얼마나 잘 가르는지를 1점 만점으로 매긴 점수(AUC)는 {R['test_auc_int8']:.3f}점이에요 (0.5점이면 동전 던지기 수준).")
-        st.markdown("**어떻게 판단하나요?** 사람 그림과 AI 그림을 1만 장 넘게 보여 주면서, 두 그림의 차이를 구별하도록 가르쳤어요. 그림을 넣으면 ‘AI 그림 같은 정도’를 점수로 매기고, 그 점수가 어느 구간에 들어가는지로 결과를 알려 줘요. 그림을 보는 눈으로는 이미 수많은 이미지를 보고 배운 공개 AI 모델(CLIP)을 빌려 썼어요.")
-        st.markdown("**세 구간은 어떻게 나눴나요?** 미리 따로 떼어 둔 그림으로 기준선을 정했어요. 사람이 그린 그림 100장 중 95장은 ‘AI일 가능성 높음’에 들어가지 않도록, AI 그림 100장 중 95장은 ‘사람일 가능성 높음’에 들어가지 않도록 선을 그었어요. 두 선 사이는 사람 그림과 AI 그림이 섞여 있어서 ‘판단 보류’로 남겨 둬요.")
-        st.markdown("**어떤 AI 그림을 배웠나요?** Stable Diffusion(SD·SDXL)과 FLUX.1로 만든 애니메이션풍 그림이에요. 처음부터 AI로 만든 그림과, 사람 그림의 일부만 AI로 고친 그림이 섞여 있어요.")
-        st.markdown("**한계** 개인이 만든 것이기에 데이터가 많지 않아, 오판독 가능성이 매우 높습니다. 과제용으로 만든 것을 공유한 것이기에, 너무 몰입하지 않으셨으면 좋을 듯 합니다.")
-        st.markdown("사용한 데이터가 과거의 데이터에 머물러 있기 때문에 ComfyUI / NovelAI / GPT Image 2.6 등으로 만들어진 이미지는 오판독 가능성이 더 높습니다.")
-        st.write("그림은 사이트에서 저장하지 않습니다. 판정만 하고 즉시 폐기하도록 설계되었습니다.")
+        TH, TA = R["test_human"], R["test_ai"]
+        st.markdown(f"**시험 결과** 학습에 쓰지 않은 시험 세트(사람 그림 {TH['n']:,}장, SD·SDXL·FLUX AI 그림 {TA['n']:,}장)로 잰 값이에요.\n"
+                    f"- **AUC (구별 능력, 1점 만점)**: {R['test_auc_int8']:.3f}점. 사람 그림 하나와 AI 그림 하나를 아무렇게나 골랐을 때, AI 그림에 더 높은 점수를 줄 확률이에요. 0.5점이면 동전 던지기 수준이에요.\n"
+                    f"- **오탐률 (사람 그림을 ‘AI일 가능성 높음’으로 잘못 본 비율)**: {pct(TH['ai'])} (사람 그림 {TH['n']:,}장 중 {round(TH['ai']*TH['n']):,}장)\n"
+                    f"- **탐지율·재현율 (AI 그림을 ‘AI일 가능성 높음’으로 찾은 비율)**: {pct(TA['ai'])} (AI 그림 {TA['n']:,}장 중 {round(TA['ai']*TA['n']):,}장)\n"
+                    f"- **미탐률 (AI 그림을 ‘사람일 가능성 높음’으로 놓친 비율)**: {pct(TA['human'])} (AI 그림 {TA['n']:,}장 중 {round(TA['human']*TA['n']):,}장). 나머지는 ‘판단 보류’예요.")
+        st.markdown("**어떻게 판단하나요?**\n"
+                    "- 사람 그림과 AI 그림 1만여 장으로 둘의 차이를 배웠어요.\n"
+                    "- 그림마다 ‘AI 그림 같은 정도’를 점수로 매기고, 점수가 어느 구간에 드는지로 결과를 알려 줘요.\n"
+                    "- 그림을 보는 눈은 공개 AI 모델 CLIP을 빌려 썼어요.")
+        st.markdown("**세 구간은 어떻게 나눴나요?**\n"
+                    "- 사람 그림 100장 중 95장은 ‘AI일 가능성 높음’에 들지 않도록 선을 그었어요.\n"
+                    "- AI 그림 100장 중 95장은 ‘사람일 가능성 높음’에 들지 않도록 선을 그었어요.\n"
+                    "- 두 선 사이는 둘이 섞여 있어서 ‘판단 보류’예요.")
+        st.markdown("**어떤 AI 그림을 배웠나요?** Stable Diffusion(SD·SDXL)과 FLUX.1로 만든 애니메이션풍 그림이에요. 처음부터 AI로 만든 그림과, 사람 그림 일부만 AI로 고친 그림이 섞여 있어요.")
+        st.markdown("**한계**\n"
+                    "- 개인 과제로 만든 것이라 데이터가 많지 않고, 틀릴 수 있어요.\n"
+                    "- ComfyUI·NovelAI·GPT Image 등 배우지 않은 생성기로 만든 그림은 더 자주 틀려요.")
+        st.caption("올린 그림은 저장하지 않고, 판정 후 바로 버려요.")
         st.caption("인공지능 기말 프로젝트 · UI 요소: Lucian UX/UI Prompt (MIT 라이선스)")
 
     with st.expander("기술 설명 (보고서·개발자용)"):
@@ -142,8 +161,7 @@ with tab_txt:
     from text_extract import extract, chunks, body_text
     from text_explain import highlight_html, score_bar_html
     import html
-    st.markdown("**a. 글 넣기**")
-    st.warning("에세이·논문·보고서·수치가 많은 실험 글·머신러닝 논문까지 배웠어요. 다만 블로그·메신저·소설 같은 장르, 학생 실험보고서·과제, AI 초안을 사람이 고친 글은 시험하지 않았어요. GPT·Gemini 보고서는 20편씩만 시험했어요. 결과는 참고만 해 주세요.")
+    st.caption("시험하지 않은 글: 블로그·메신저·소설, 학생 실험보고서·과제, AI 초안을 사람이 고친 글. 이런 글의 결과는 특히 참고만 해 주세요.")
     mode = st.radio("넣는 방법", ["붙여 넣기", "파일 올리기 (보고서 등)"], horizontal=True, label_visibility="collapsed")
     txt, fname = "", ""
     if mode == "붙여 넣기":
@@ -193,26 +211,28 @@ with tab_txt:
         HG = [("학생 에세이", E), ("논문 본문", P)] + ([("보고서·보도자료·칼럼", Rp)] if Rp else []) \
              + ([("수치가 많은 논문", TI["zones_human_numeric"])] if "zones_human_numeric" in TI else []) \
              + ([("머신러닝 논문", TI["zones_human_ml"])] if "zones_human_ml" in TI else [])
+        HN = sum(g["n"] for _, g in HG)  # 시험한 사람 글 수
         hum = lambda k: sum(g[k] * g["n"] for _, g in HG) / sum(g["n"] for _, g in HG)  # 사람 글 전체 비율
         rate = lambda v: "1편 미만" if v < 0.005 else f"{v*100:.0f}편 정도"
         if mixed:
-            st.markdown(f"문서 전체를 한 번에 보면 ‘{TZONE[zone(sc)][0]}’이고, {len(parts)}부분으로 나눠 보면 **{nai}부분**이 ‘AI일 가능성 높음’이에요. "
-                        f"사람이 쓴 글은 한 부분이 ‘AI일 가능성 높음’으로 나오는 경우가 100개 중 {rate(hum('ai')).replace('편', '개')}라, 일부를 AI로 썼거나 AI가 쓴 글을 옮겨 왔을 가능성이 있어요. "
-                        "다만 같은 사람이 쓴 부분들은 서로 비슷하게 나오는 경향이 있어서, 이 숫자만으로 단정할 수는 없어요. 어느 부분인지는 아래 ‘부분별 결과’에서 볼 수 있어요.")
+            st.markdown(f"{len(parts)}부분 중 **{nai}부분**이 ‘AI일 가능성 높음’이에요. 일부를 AI로 썼거나 AI 글을 옮겨 왔을 수 있어요.")
+            st.caption(f"사람이 쓴 글은 한 부분이 이렇게 나오는 경우(오탐률)가 100개 중 {rate(hum('ai')).replace('편', '개')}예요. "
+                       f"다만 같은 사람이 쓴 부분끼리는 비슷하게 나오는 경향이 있어서 이 숫자만으로 단정할 수는 없어요. 문서 전체를 한 번에 본 결과는 ‘{TZONE[zone(sc)][0]}’이에요.")
         elif short:
             st.markdown(f"글이 {n:,}자로 너무 짧아요. {TI['min_chars_reliable']}자보다 짧은 글은 단서가 적어서, 점수와 상관없이 ‘판단 보류’로 보여 줘요. 300자 이상 넣어 주세요.")
         elif z == "ai":
             worst = max(HG, key=lambda x: x[1]["ai"])
             st.markdown(f"사람이 쓴 글인데도 이렇게 나오는 경우는 **100편 중 {rate(hum('ai'))}**예요"
                         + (f" (가장 잘 틀리는 {worst[0]}은 100편 중 {rate(worst[1]['ai'])})." if worst[1]["ai"] > 2 * hum("ai") else "."))
+            st.caption(f"오탐률(사람 글을 AI로 잘못 본 비율) {hum('ai')*100:.1f}% · 사람 글 {HN:,}편 중 {round(hum('ai')*HN):,}편 · 5겹 교차검증에서 학습에 쓰지 않은 겹의 글로 잰 값이에요.")
         elif z == "human":
             st.markdown(f"AI가 쓴 글인데도 이렇게 나오는 경우는 **100편 중 {rate(A['human'])}**예요. "
                         "다만 판별기가 배우지 않은 장르(블로그·메신저·소설)나 AI 초안을 사람이 고친 글은 이보다 자주 이렇게 나와요.")
+            st.caption(f"미탐률(AI 글을 사람 쪽으로 놓친 비율) {A['human']*100:.1f}% · AI 글 {A['n']:,}편 중 {round(A['human']*A['n']):,}편 · 5겹 교차검증에서 학습에 쓰지 않은 겹의 글로 잰 값이에요.")
         else:
-            st.markdown(f"사람 글과 AI 글이 둘 다 받는 중간 점수예요 (사람 글 100편 중 {rate(hum('hold'))}, AI 글 100편 중 {rate(A['hold'])}가 여기 들어와요). 이 결과만으로는 어느 쪽인지 말하기 어려워요.")
+            st.markdown(f"사람 글과 AI 글이 둘 다 받는 중간 점수예요 (교차검증에서 사람 글 {HN:,}편 중 {round(hum('hold')*HN):,}편({hum('hold')*100:.1f}%), AI 글 {A['n']:,}편 중 {round(A['hold']*A['n']):,}편({A['hold']*100:.1f}%)이 여기 들어왔어요). 이 결과만으로는 어느 쪽인지 말하기 어려워요.")
         st.html(score_bar_html(main, lo, hi))
-        st.caption(("검은 막대는 부분별 점수의 가운데 값이에요. " if parts else "검은 막대가 이 글의 위치예요. ")
-                   + "초록은 ‘사람일 가능성 높음’, 회색은 ‘판단 보류’, 빨강은 ‘AI일 가능성 높음’ 구간이에요.")
+        if parts: st.caption("검은 막대는 부분별 점수의 가운데 값이에요.")
         if parts:
             st.markdown(f"**문서 전체를 한 번에 본 결과** {TZONE[zone(sc)][0]} · **부분별** 🔴 {nai} · ⚪ {zs.count('hold')} · 🟢 {zs.count('human')}")
             if dropped: st.caption(f"표지(과목·학번 칸), 목차, 소제목, 참고문헌, URL처럼 글쓴이의 문장이 아닌 줄 {dropped}개는 빼고 판별했어요.")
@@ -223,7 +243,7 @@ with tab_txt:
             st.markdown(f"**점수와 기준선** 글을 2~4글자 조각으로 나눠, 조각마다 ‘AI 글에 더 자주 나왔는지(+), 사람 글에 더 자주 나왔는지(−)’를 더한 값이 점수예요 "
                         f"({'부분별 점수의 가운데 값' if parts else '이 글'}: {main:.2f}점). "
                         f"{lo:.2f}점 이하는 ‘사람일 가능성 높음’, {hi:.2f}점 초과는 ‘AI일 가능성 높음’, 그 사이는 ‘판단 보류’예요. "
-                        f"이 두 선은 AI 글 100편 중 95편이 {lo:.2f}점 위에, 사람 글(에세이·논문·보고서 각각) 100편 중 95편 이상이 {hi:.2f}점 아래에 오도록 그었어요.")
+                        f"이 두 선은 AI 글 100편 중 95편이 {lo:.2f}점 위에, 사람 글(에세이·논문·보고서 각각) 100편 중 95편 이상이 {hi:.2f}점 아래에 오도록 그었어요. 기준선은 5겹 교차검증에서 학습에 쓰지 않은 겹의 점수로 정했어요.")
         # 3) 근거: 어떤 표현이 점수를 밀었나
         st.markdown("**근거: 어떤 표현이 점수를 움직였나요?**")
         target = parts[int(np.argsort(ps)[len(ps)//2])] if parts else txt
@@ -245,7 +265,7 @@ with tab_txt:
             st.markdown(f"**부분별 결과** 글을 약 800자씩 {len(parts)}부분으로 나눠 따로 판별했어요. "
                         f"🔴 AI일 가능성 높음 {cnt['ai']}부분 · ⚪ 판단 보류 {cnt['hold']}부분 · 🟢 사람일 가능성 높음 {cnt['human']}부분")
             st.caption("모델은 300자에서 1,000자 정도의 글로 배워서, 긴 글은 나눠서 보는 편이 정확해요. "
-                       "사람이 쓴 글도 부분마다 100개 중 1개 미만에서 5개 정도는 🔴가 나올 수 있어서, 부분이 많으면 한두 곳쯤은 우연히 걸릴 수 있어요.")
+                       "사람이 쓴 글도 부분마다 100개 중 1개 미만에서 5개 정도는 🔴가 나올 수 있어서(장르별 오탐률, 교차검증 기준), 부분이 많으면 한두 곳쯤은 우연히 걸릴 수 있어요.")
             mark = {"ai": "🔴", "hold": "⚪", "human": "🟢"}
             for i, (c, v, zz) in enumerate(zip(parts, ps, zs), 1):
                 with st.expander(f"{mark[zz]} {i}부분 · {TZONE[zz][0]} · {len(c):,}자"):
@@ -254,13 +274,14 @@ with tab_txt:
     with st.expander("글 판별기에 대해"):
         HG2 = [("학생 에세이", "zones_human_essay"), ("논문 본문", "zones_human_paper"), ("보고서·보도자료·칼럼", "zones_human_report"),
                ("수치가 많은 논문", "zones_human_numeric"), ("머신러닝 논문", "zones_human_ml")]
-        st.markdown("**시험 결과** (배울 때 보지 않은 글로 시험)\n"
-                    "- 사람이 쓴 글 100편 중 ‘AI일 가능성 높음’으로 잘못 본 글: "
-                    + ", ".join(f"{nm} **{per100(TI[k]['ai'])}편**" for nm, k in HG2 if k in TI) + "\n"
-                    f"- AI가 쓴 글 100편 중 ‘AI일 가능성 높음’으로 제대로 찾은 글: **{per100(TI['zones_ai']['ai'])}편**\n"
-                    f"- AI가 쓴 글 100편 중 ‘사람일 가능성 높음’으로 놓친 글: **{per100(TI['zones_ai']['human'])}편**")
-        st.caption(f"사람 글과 AI 글을 얼마나 잘 가르는지를 1점 만점으로 매긴 점수(AUC)는 {TI['cv_auc']:.3f}점이에요 (0.5점이면 동전 던지기 수준). 300자 이상 글 기준이에요.")
+        ZA = TI["zones_ai"]
+        st.markdown("**시험 결과** 5겹 교차검증으로 잰 값이에요. 글을 주제별로 다섯 묶음으로 나눠, 매번 한 묶음은 빼고 학습한 뒤 뺀 묶음으로 시험했어요 (300자 이상 글).\n"
+                    f"- **AUC (구별 능력, 1점 만점)**: {TI['cv_auc']:.3f}점. 사람 글 하나와 AI 글 하나를 아무렇게나 골랐을 때, AI 글에 더 높은 점수를 줄 확률이에요. 0.5점이면 동전 던지기 수준이에요.\n"
+                    "- **오탐률 (사람 글을 ‘AI일 가능성 높음’으로 잘못 본 비율)**\n"
+                    + "".join(f"    - {nm}: {TI[k]['ai']*100:.1f}% ({TI[k]['n']:,}편 중 {round(TI[k]['ai']*TI[k]['n']):,}편)\n" for nm, k in HG2 if k in TI)
+                    + f"- **탐지율·재현율 (AI 글을 ‘AI일 가능성 높음’으로 찾은 비율)**: {ZA['ai']*100:.1f}% (AI 글 {ZA['n']:,}편 중 {round(ZA['ai']*ZA['n']):,}편)\n"
+                    f"- **미탐률 (AI 글을 ‘사람일 가능성 높음’으로 놓친 비율)**: {ZA['human']*100:.1f}% (AI 글 {ZA['n']:,}편 중 {round(ZA['human']*ZA['n']):,}편). 나머지는 ‘판단 보류’예요.")
         st.markdown("**어떻게 판단하나요?** 글을 1글자에서 4글자짜리 조각으로 나눠 어떤 조각이 얼마나 자주 나오는지 세고, 사람 글과 AI 글의 차이를 배운 분류기(로지스틱 회귀)로 점수를 매겨요.")
         st.markdown("**무엇을 배웠나요?** 사람 글은 AI Hub 학생 에세이, 논문 본문(수치가 많은 공학·자연과학 구간, 머신러닝 논문 포함), 보도자료·간행물·칼럼·기사·연설문이에요. AI 글은 GPT-4o·Qwen2-72B·Solar-mini·Llama 3.1-70B(KatFish 데이터), Claude가 여러 말투와 장르(에세이·논문 초록·보도자료·기사·보고서·수치가 많은 실험 결과)로 쓴 글, GPT·Gemini 최신 모델이 쓴 보고서 각 20편이에요.")
-        st.markdown("**한계** " + " / ".join(TI["caveats"]) + ". 개인 과제로 만든 것이라 오판할 수 있으니 너무 몰입하지 않으셨으면 좋겠어요.")
-        st.write("글과 올린 파일은 사이트에서 저장하지 않습니다. 판정만 하고 즉시 폐기하도록 설계되었습니다.")
+        st.markdown("**한계**\n" + "".join(f"- {c}\n" for c in TI["caveats"]) + "- 개인 과제로 만든 것이라 틀릴 수 있어요.")
+        st.caption("넣은 글과 파일은 저장하지 않고, 판정 후 바로 버려요.")
