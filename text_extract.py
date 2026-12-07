@@ -99,3 +99,43 @@ def chunks(text, size=800):
         if out and len(cur) < size // 3: out[-1] += "\n" + cur
         else: out.append(cur)
     return out
+
+
+# ---------------- 비본문 걸러내기 ----------------
+# 표지(과목명·학번 빈칸), 목차, 참고문헌, URL 줄은 글쓴이의 문장이 아니라서 판정에서 뺌
+import re as _re
+_URL = _re.compile(r"(https?://|www\.|doi\.org|\.(com|kr|org|net|go\.kr)\b)", _re.I)
+_REF = _re.compile(r"^\s*(\[\d+\]|\(\d+\)|\d+\)|[①-⑳])?\s*.*(검색일|접속일|Retrieved|available at|\bdoi\b|ISBN|pp\.|Vol\.|\(\d{4}\)\.?|\d{4}[.,]\s*\d{1,2}[.,]\s*\d{1,2}\.?\s*$)", _re.I)
+_TOC = _re.compile(r"(\.{3,}|·{3,}|…{2,})\s*\d+\s*$|^\s*(\d+(\.\d+)*\.?|[IVX]+\.|[가-하]\.|제\s*\d+\s*[장절])\s*\S.{0,28}\s+\d{1,3}\s*$")
+_BLANK = _re.compile(r"_{3,}|＿{2,}|:\s*$|^\s*(과목|과목명|학번|이름|성명|담당\s*교수|교수|제출일|학과|전공|팀원|조)\s*[:：]?")
+_REFHEAD = _re.compile(r"^\s*(참고\s*문헌|참고\s*자료|References|Bibliography|출처)\s*$", _re.I)
+_TOCHEAD = _re.compile(r"^\s*(목\s*차|차\s*례|Contents)\s*$", _re.I)
+
+
+def hangul_ratio(s):
+    t = [c for c in s if not c.isspace()]
+    return sum("가" <= c <= "힣" for c in t) / max(1, len(t))
+
+
+def body_text(text):
+    """판정용 본문만 남김. 돌려주는 값: (본문, 뺀 줄 수)"""
+    keep, dropped, in_refs = [], 0, False
+    for ln in text.split("\n"):
+        s = ln.strip()
+        if not s:
+            keep.append(""); continue
+        if _REFHEAD.match(s):
+            in_refs = True; dropped += 1; continue
+        if _TOCHEAD.match(s):
+            dropped += 1; continue
+        hk = sum("가" <= c <= "힣" for c in s)
+        heading = len(s) <= 40 and not _re.search(r"([다요음함됨임]\s*[.!?]?|[.!?…])\s*[\"'”’)\]]*\s*$", s)
+        bad = (in_refs or heading or _URL.search(s) or _REF.match(s) or _TOC.search(s) or _BLANK.search(s)
+               or hk < 10 or hangul_ratio(s) < 0.4)
+        if in_refs and hk >= 40 and hangul_ratio(s) >= 0.6 and not _URL.search(s):
+            in_refs = False; bad = False  # 참고문헌 다음에 본문이 다시 시작된 경우
+        if bad:
+            dropped += 1; continue
+        keep.append(ln)
+    out = _re.sub(r"\n{3,}", "\n\n", "\n".join(keep)).strip()
+    return out, dropped

@@ -41,6 +41,7 @@ ZONE = {"ai": ("AI일 가능성 높음", "검증 세트에 있던 사람 그림 
         "hold": ("판단 보류", "사람 그림과 AI 그림이 함께 몰려 있는 점수대예요. 이 점수만 보고는 어느 쪽인지 말하기 어려워요."),
         "human": ("사람일 가능성 높음", "검증 세트에 있던 AI 그림 95%보다 점수가 낮아요. 사람이 그렸을 가능성이 커요. 다만 학습 때 보지 못한 생성기(예: NovelAI)로 만든 그림도 여기에 들어오곤 해요.")}
 pct = lambda f: f"{f*100:.1f}%"
+per100 = lambda f: f"{f*100:.1f}" if f * 100 < 1 else f"{f*100:.0f}"  # 100개 중 몇 개
 
 st.title("AI 판별기")
 st.caption("그림 탭은 애니메이션풍 그림을, 글 탭은 한국어 글을 사람이 썼는지 AI가 만들었는지 판단해요. 참고용 보조 도구예요. 누군가의 그림이나 글을 AI라고 단정하는 근거로 쓰지 마세요.")
@@ -94,12 +95,11 @@ with tab_img:
         st.caption("밝은 곳일수록 이 그림 안에서 판별기가 ‘AI 그림 같다’고 더 강하게 본 부분이에요. 다만 밝다고 해서 그 자리에 꼭 AI 흔적이 있다는 뜻은 아니에요. 큰 그림은 가운데 정사각형 부분만 봐요.")
 
     with st.expander("이 판별기에 대해"):
-        a, b, c, d = st.columns(4)
-        a.metric("구별 능력 점수 (1점 만점, 0.5는 동전 던지기 수준)", f"{R['test_auc_int8']:.3f}")
-        b.metric("사람이 그린 그림을 ‘AI일 가능성 높음’으로 잘못 본 비율", pct(R["test_human"]["ai"]))
-        c.metric("AI 그림을 ‘사람일 가능성 높음’으로 잘못 본 비율", pct(R["test_ai"]["human"]))
-        d.metric("AI 그림을 ‘AI일 가능성 높음’으로 제대로 찾은 비율", pct(R["test_ai"]["ai"]))
-        st.caption(f"위 숫자는 판별기가 배울 때 보지 않은 그림 {R['test_human']['n']+R['test_ai']['n']:,}장(사람 그림 {R['test_human']['n']:,}장, AI 그림 {R['test_ai']['n']:,}장)으로 시험해서 얻은 결과예요.")
+        st.markdown("**시험 결과** (배울 때 보지 않은 그림으로 시험)\n"
+                    f"- 사람이 그린 그림 100장 중 **{per100(R['test_human']['ai'])}장**을 ‘AI일 가능성 높음’으로 잘못 봤어요.\n"
+                    f"- AI 그림 100장 중 **{per100(R['test_ai']['ai'])}장**을 ‘AI일 가능성 높음’으로 제대로 찾았어요.\n"
+                    f"- AI 그림 100장 중 **{per100(R['test_ai']['human'])}장**은 ‘사람일 가능성 높음’으로 놓쳤어요. 나머지는 ‘판단 보류’예요.")
+        st.caption(f"위 숫자는 판별기가 배울 때 보지 않은 그림 {R['test_human']['n']+R['test_ai']['n']:,}장(사람 그림 {R['test_human']['n']:,}장, AI 그림 {R['test_ai']['n']:,}장)으로 시험해서 얻은 결과예요. 사람 그림과 AI 그림을 얼마나 잘 가르는지를 1점 만점으로 매긴 점수(AUC)는 {R['test_auc_int8']:.3f}점이에요 (0.5점이면 동전 던지기 수준).")
         st.markdown("**어떻게 판단하나요?** 사람 그림과 AI 그림을 1만 장 넘게 보여 주면서, 두 그림의 차이를 구별하도록 가르쳤어요. 그림을 넣으면 ‘AI 그림 같은 정도’를 점수로 매기고, 그 점수가 어느 구간에 들어가는지로 결과를 알려 줘요. 그림을 보는 눈으로는 이미 수많은 이미지를 보고 배운 공개 AI 모델(CLIP)을 빌려 썼어요.")
         st.markdown("**세 구간은 어떻게 나눴나요?** 미리 따로 떼어 둔 그림으로 기준선을 정했어요. 사람이 그린 그림 100장 중 95장은 ‘AI일 가능성 높음’에 들어가지 않도록, AI 그림 100장 중 95장은 ‘사람일 가능성 높음’에 들어가지 않도록 선을 그었어요. 두 선 사이는 사람 그림과 AI 그림이 섞여 있어서 ‘판단 보류’로 남겨 둬요.")
         st.markdown("**어떤 AI 그림을 배웠나요?** Stable Diffusion(SD·SDXL)과 FLUX.1로 만든 애니메이션풍 그림이에요. 처음부터 AI로 만든 그림과, 사람 그림의 일부만 AI로 고친 그림이 섞여 있어요.")
@@ -139,7 +139,7 @@ TZONE = {"ai": ("AI일 가능성 높음", "검증에 쓴 사람 글 대부분보
 with tab_txt:
     TS = text_stamp()
     tm, TI = load_text(TS)
-    from text_extract import extract, chunks
+    from text_extract import extract, chunks, body_text
     from text_explain import highlight_html, score_bar_html
     import html
     st.markdown("**a. 글 넣기**")
@@ -168,17 +168,24 @@ with tab_txt:
         t0 = time.time(); hi, lo = TI["hi"], TI["lo"]
         zone = lambda v: "ai" if v > hi else "human" if v <= lo else "hold"
         EX = get_explainer(TS)
-        sc = float(tm.decision_function([txt])[0])
+        # 긴 문서는 표지·목차·참고문헌·URL 같은 비본문 줄을 빼고 봄
+        body, dropped = body_text(txt) if n > 1200 else (txt, 0)
+        if len(body) < TI["min_chars_reliable"]: body, dropped = txt, 0
+        sc = float(tm.decision_function([body])[0])  # 문서 전체를 한 번에 넣은 점수
         short = n < TI["min_chars_reliable"]
-        parts = chunks(txt) if n > 1200 else []
+        parts = chunks(body) if len(body) > 1200 else []
         ps = tm.decision_function(parts) if parts else []
-        # 긴 글은 학습 때 본 길이(300자에서 1,000자)를 넘으므로, 전체 판정은 부분 점수의 중앙값으로 냄
-        main = float(np.median(ps)) if parts else sc
-        z = "hold" if short else zone(main)
         zs = [zone(v) if len(c) >= TI["min_chars_reliable"] else "hold" for v, c in zip(ps, parts)]
         nai = zs.count("ai")
-        # 긴 글에서 가운데 값은 AI가 아니어도, AI 쪽 부분이 많으면 '섞여 있음'으로 따로 알려 줌
-        mixed = bool(parts) and not short and z != "ai" and nai >= max(3, 0.2 * len(parts))
+        mixed = False
+        if not parts:
+            main = sc; z = "hold" if short else zone(sc)
+        else:
+            # 모델은 300~1,000자 글로 배웠으니 부분 점수의 가운데 값을 주로 보고, 문서 전체 점수와 AI 부분 수를 함께 봄
+            main = float(np.median(ps)); zw, zm = zone(sc), zone(main); many = nai >= max(3, 0.2 * len(parts))
+            if zw == "ai" and (zm == "ai" or nai >= max(3, 0.5 * len(parts))): z = "ai"
+            elif zw == "human" and zm == "human" and not many: z = "human"
+            else: z = "hold"; mixed = many or zw == "ai"
         st.subheader(("전체 판정: " if parts else "") + ("AI로 보이는 부분이 섞여 있음" if mixed else TZONE[z][0]))
         # 1) 핵심 한 문장 + 숫자 하나: 이 판정이 틀릴 수 있는 정도
         E, P, A = TI["zones_human_essay"], TI["zones_human_paper"], TI["zones_ai"]
@@ -189,8 +196,8 @@ with tab_txt:
         hum = lambda k: sum(g[k] * g["n"] for _, g in HG) / sum(g["n"] for _, g in HG)  # 사람 글 전체 비율
         rate = lambda v: "1편 미만" if v < 0.005 else f"{v*100:.0f}편 정도"
         if mixed:
-            st.markdown(f"글을 {len(parts)}부분으로 나눠 보니 **{nai}부분**이 ‘AI일 가능성 높음’이에요. "
-                        f"사람이 쓴 글은 한 부분이 이렇게 나오는 경우가 100개 중 {rate(hum('ai')).replace('편', '개')}라, 이만큼 많으면 일부를 AI로 썼거나 AI가 쓴 글을 옮겨 왔을 가능성이 있어요. "
+            st.markdown(f"문서 전체를 한 번에 보면 ‘{TZONE[zone(sc)][0]}’이고, {len(parts)}부분으로 나눠 보면 **{nai}부분**이 ‘AI일 가능성 높음’이에요. "
+                        f"사람이 쓴 글은 한 부분이 ‘AI일 가능성 높음’으로 나오는 경우가 100개 중 {rate(hum('ai')).replace('편', '개')}라, 일부를 AI로 썼거나 AI가 쓴 글을 옮겨 왔을 가능성이 있어요. "
                         "다만 같은 사람이 쓴 부분들은 서로 비슷하게 나오는 경향이 있어서, 이 숫자만으로 단정할 수는 없어요. 어느 부분인지는 아래 ‘부분별 결과’에서 볼 수 있어요.")
         elif short:
             st.markdown(f"글이 {n:,}자로 너무 짧아요. {TI['min_chars_reliable']}자보다 짧은 글은 단서가 적어서, 점수와 상관없이 ‘판단 보류’로 보여 줘요. 300자 이상 넣어 주세요.")
@@ -206,6 +213,9 @@ with tab_txt:
         st.html(score_bar_html(main, lo, hi))
         st.caption(("검은 막대는 부분별 점수의 가운데 값이에요. " if parts else "검은 막대가 이 글의 위치예요. ")
                    + "초록은 ‘사람일 가능성 높음’, 회색은 ‘판단 보류’, 빨강은 ‘AI일 가능성 높음’ 구간이에요.")
+        if parts:
+            st.markdown(f"**문서 전체를 한 번에 본 결과** {TZONE[zone(sc)][0]} · **부분별** 🔴 {nai} · ⚪ {zs.count('hold')} · 🟢 {zs.count('human')}")
+            if dropped: st.caption(f"표지(과목·학번 칸), 목차, 소제목, 참고문헌, URL처럼 글쓴이의 문장이 아닌 줄 {dropped}개는 빼고 판별했어요.")
         with st.expander("숫자 자세히 보기"):
             st.markdown(f"**시험 결과** 판별기가 배울 때 보지 않은 글로 시험했을 때, ‘{TZONE[z][0]}’이 나온 비율이에요.\n"
                         + "".join(f"- 사람이 쓴 {nm}: {g['n']:,}편 중 {round(g[z]*g['n']):,}편 ({g[z]*100:.1f}%)\n" for nm, g in HG)
@@ -242,11 +252,15 @@ with tab_txt:
                     st.html(highlight_html(c, EX.explain(c)["words"]))
         st.info("이 결과는 참고용이에요. 누군가의 글을 AI라고 단정하는 근거로 쓰지 마세요.")
     with st.expander("글 판별기에 대해"):
-        a, b, c = st.columns(3)
-        a.metric("구별 능력 점수 (1점 만점, 교차검증)", f"{TI['cv_auc']:.3f}")
-        b.metric("사람 글을 ‘AI일 가능성 높음’으로 잘못 본 비율 (에세이 / 논문 / 보고서)", f"{pct(TI['zones_human_essay']['ai'])} / {pct(TI['zones_human_paper']['ai'])}" + (f" / {pct(TI['zones_human_report']['ai'])}" if 'zones_human_report' in TI else ""))
-        c.metric("AI 글을 ‘AI일 가능성 높음’으로 찾은 비율", pct(TI["zones_ai"]["ai"]))
+        HG2 = [("학생 에세이", "zones_human_essay"), ("논문 본문", "zones_human_paper"), ("보고서·보도자료·칼럼", "zones_human_report"),
+               ("수치가 많은 논문", "zones_human_numeric"), ("머신러닝 논문", "zones_human_ml")]
+        st.markdown("**시험 결과** (배울 때 보지 않은 글로 시험)\n"
+                    "- 사람이 쓴 글 100편 중 ‘AI일 가능성 높음’으로 잘못 본 글: "
+                    + ", ".join(f"{nm} **{per100(TI[k]['ai'])}편**" for nm, k in HG2 if k in TI) + "\n"
+                    f"- AI가 쓴 글 100편 중 ‘AI일 가능성 높음’으로 제대로 찾은 글: **{per100(TI['zones_ai']['ai'])}편**\n"
+                    f"- AI가 쓴 글 100편 중 ‘사람일 가능성 높음’으로 놓친 글: **{per100(TI['zones_ai']['human'])}편**")
+        st.caption(f"사람 글과 AI 글을 얼마나 잘 가르는지를 1점 만점으로 매긴 점수(AUC)는 {TI['cv_auc']:.3f}점이에요 (0.5점이면 동전 던지기 수준). 300자 이상 글 기준이에요.")
         st.markdown("**어떻게 판단하나요?** 글을 1글자에서 4글자짜리 조각으로 나눠 어떤 조각이 얼마나 자주 나오는지 세고, 사람 글과 AI 글의 차이를 배운 분류기(로지스틱 회귀)로 점수를 매겨요.")
-        st.markdown("**무엇을 배웠나요?** 사람 글은 AI Hub 학생 에세이, 논문 본문(수치가 많은 공학·자연과학 구간 포함), 보도자료·간행물·칼럼·기사·연설문이에요. AI 글은 GPT-4o·Qwen2-72B·Solar-mini·Llama 3.1-70B(KatFish 데이터), Claude가 여러 말투와 장르(에세이·논문 초록·보도자료·기사·보고서·수치가 많은 실험 결과)로 쓴 글, GPT·Gemini 최신 모델이 쓴 보고서 각 20편이에요.")
+        st.markdown("**무엇을 배웠나요?** 사람 글은 AI Hub 학생 에세이, 논문 본문(수치가 많은 공학·자연과학 구간, 머신러닝 논문 포함), 보도자료·간행물·칼럼·기사·연설문이에요. AI 글은 GPT-4o·Qwen2-72B·Solar-mini·Llama 3.1-70B(KatFish 데이터), Claude가 여러 말투와 장르(에세이·논문 초록·보도자료·기사·보고서·수치가 많은 실험 결과)로 쓴 글, GPT·Gemini 최신 모델이 쓴 보고서 각 20편이에요.")
         st.markdown("**한계** " + " / ".join(TI["caveats"]) + ". 개인 과제로 만든 것이라 오판할 수 있으니 너무 몰입하지 않으셨으면 좋겠어요.")
         st.write("글과 올린 파일은 사이트에서 저장하지 않습니다. 판정만 하고 즉시 폐기하도록 설계되었습니다.")
