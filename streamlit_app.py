@@ -99,23 +99,30 @@ with tab_img:
         st.markdown("**히트맵** 그림을 14×14 픽셀 조각 256개로 나누고, 조각마다 CLIP 중간 층 특징을 분류기의 ‘AI 방향’으로 투영한 값이에요.")
 
 # ---------------- 글 탭: 한국어 AI 글 탐지 (글자 TF-IDF + 로지스틱 회귀) ----------------
+TEXT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "text_model")
+def text_stamp():
+    fs = [os.path.join(TEXT_DIR, f) for f in ("ko_text_detector.joblib", "text_info.json")]
+    return tuple((os.path.getmtime(f), os.path.getsize(f)) for f in fs)
+
 @st.cache_resource(show_spinner="글 판별 모델을 불러오는 중이에요")
-def load_text():
+def load_text(stamp=None):
+    # stamp(파일 수정 시각·크기)가 캐시 키라서, 모델 파일이 바뀌면 서버를 재시작하지 않아도 새로 읽음
     import joblib
-    d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "text_model")
+    d = TEXT_DIR
     return joblib.load(os.path.join(d, "ko_text_detector.joblib")), json.load(open(os.path.join(d, "text_info.json"), encoding="utf-8"))
 
 @st.cache_resource
-def get_explainer():
+def get_explainer(stamp=None):
     from text_explain import Explainer
-    return Explainer(load_text()[0])
+    return Explainer(load_text(stamp)[0])
 
 TZONE = {"ai": ("AI일 가능성 높음", "검증에 쓴 사람 글 대부분보다 점수가 높아요. AI가 썼거나 AI 글을 고쳐 쓴 글일 가능성이 커요."),
          "hold": ("판단 보류", "사람 글과 AI 글이 함께 몰려 있는 점수대이거나 글이 짧아요. 이 점수만 보고는 어느 쪽인지 말하기 어려워요."),
          "human": ("사람일 가능성 높음", "검증에 쓴 AI 글 95%보다 점수가 낮아요. 사람이 썼을 가능성이 커요. 다만 학습 때 보지 못한 모델이나 장르의 글도 여기에 들어올 수 있어요.")}
 
 with tab_txt:
-    tm, TI = load_text()
+    TS = text_stamp()
+    tm, TI = load_text(TS)
     from text_extract import extract, chunks
     from text_explain import highlight_html, score_bar_html
     import html
@@ -144,7 +151,7 @@ with tab_txt:
     if go and n > 0:
         t0 = time.time(); hi, lo = TI["hi"], TI["lo"]
         zone = lambda v: "ai" if v > hi else "human" if v <= lo else "hold"
-        EX = get_explainer()
+        EX = get_explainer(TS)
         sc = float(tm.decision_function([txt])[0])
         short = n < TI["min_chars_reliable"]
         parts = chunks(txt) if n > 1200 else []
@@ -210,7 +217,7 @@ with tab_txt:
     with st.expander("글 판별기에 대해"):
         a, b, c = st.columns(3)
         a.metric("구별 능력 점수 (1점 만점, 교차검증)", f"{TI['cv_auc']:.3f}")
-        b.metric("사람 글을 ‘AI일 가능성 높음’으로 잘못 본 비율 (에세이 / 논문 / 보고서)", f"{pct(TI['zones_human_essay']['ai'])} / {pct(TI['zones_human_paper']['ai'])} / {pct(TI['zones_human_report']['ai'])}")
+        b.metric("사람 글을 ‘AI일 가능성 높음’으로 잘못 본 비율 (에세이 / 논문 / 보고서)", f"{pct(TI['zones_human_essay']['ai'])} / {pct(TI['zones_human_paper']['ai'])}" + (f" / {pct(TI['zones_human_report']['ai'])}" if 'zones_human_report' in TI else ""))
         c.metric("AI 글을 ‘AI일 가능성 높음’으로 찾은 비율", pct(TI["zones_ai"]["ai"]))
         st.markdown("**어떻게 판단하나요?** 글을 1글자에서 4글자짜리 조각으로 나눠 어떤 조각이 얼마나 자주 나오는지 세고, 사람 글과 AI 글의 차이를 배운 분류기(로지스틱 회귀)로 점수를 매겨요.")
         st.markdown("**무엇을 배웠나요?** 사람 글은 AI Hub 학생 에세이, 논문 본문, 보도자료·간행물·칼럼·기사·연설문이에요. AI 글은 GPT-4o·Qwen2-72B·Solar-mini·Llama 3.1-70B(KatFish 데이터), Claude가 여러 말투와 장르(에세이·논문 초록·보도자료·기사·보고서)로 쓴 글, GPT·Gemini 최신 모델이 쓴 보고서 각 20편이에요.")
