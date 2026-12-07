@@ -59,15 +59,16 @@ def highlight_html(text, words, limit=6000):
     return f'<div style="line-height:1.9;font-size:15px">{"".join(out)}{tail}{more}</div>'
 
 
-def score_bar_html(score, lo, hi, lo_lim=-6.0, hi_lim=6.0):
-    """점수 막대: 왼쪽 사람 쪽, 오른쪽 AI 쪽, 가운데 두 기준선 사이가 판단 보류"""
+def score_bar_html(score, lo, hi, lo_lim=-6.0, hi_lim=6.0, show_score=False):
+    """점수 막대: 왼쪽 사람 쪽(초록), 가운데 판단 보류(회색), 오른쪽 AI 쪽(빨강). 검은 막대가 이 글·그림의 위치"""
     f = lambda v: (min(max(v, lo_lim), hi_lim) - lo_lim) / (hi_lim - lo_lim) * 100
-    return f'''<div style="position:relative;height:46px;margin:6px 0 2px">
-<div style="position:absolute;top:14px;left:0;width:{f(lo):.1f}%;height:14px;background:#16a34a33;border-radius:7px 0 0 7px"></div>
-<div style="position:absolute;top:14px;left:{f(lo):.1f}%;width:{f(hi)-f(lo):.1f}%;height:14px;background:#9ca3af55"></div>
-<div style="position:absolute;top:14px;left:{f(hi):.1f}%;right:0;height:14px;background:#dc262633;border-radius:0 7px 7px 0"></div>
-<div style="position:absolute;top:6px;left:calc({f(score):.1f}% - 2px);width:4px;height:30px;background:#111;border-radius:2px"></div>
-<div style="position:absolute;top:30px;left:0;font-size:12px;color:#15803d">← 사람 쪽</div>
-<div style="position:absolute;top:30px;right:0;font-size:12px;color:#b91c1c">AI 쪽 →</div>
-<div style="position:absolute;top:-6px;left:calc({f(score):.1f}% - 30px);width:60px;text-align:center;font-size:12px;font-weight:700">{score:.2f}</div>
+    lab = f'<div style="position:absolute;top:-8px;left:calc({f(score):.1f}% - 30px);width:60px;text-align:center;font-size:12px;font-weight:700">{score:.2f}</div>' if show_score else ""
+    return f'''<div style="position:relative;height:50px;margin:10px 0 4px">
+<div style="position:absolute;top:10px;left:0;width:{f(lo):.1f}%;height:14px;background:#16a34a40;border-radius:7px 0 0 7px"></div>
+<div style="position:absolute;top:10px;left:{f(lo):.1f}%;width:{f(hi)-f(lo):.1f}%;height:14px;background:#9ca3af55"></div>
+<div style="position:absolute;top:10px;left:{f(hi):.1f}%;right:0;height:14px;background:#dc262640;border-radius:0 7px 7px 0"></div>
+<div style="position:absolute;top:2px;left:calc({f(score):.1f}% - 2px);width:4px;height:30px;background:#111;border-radius:2px"></div>
+<div style="position:absolute;top:32px;left:0;font-size:12px;color:#15803d">사람 쪽</div>
+<div style="position:absolute;top:32px;left:{(f(lo)+f(hi))/2:.1f}%;transform:translateX(-50%);font-size:12px;color:#6b7280">판단 보류</div>
+<div style="position:absolute;top:32px;right:0;font-size:12px;color:#b91c1c">AI 쪽</div>{lab}
 </div>'''
