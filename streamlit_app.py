@@ -143,7 +143,7 @@ with tab_txt:
     from text_explain import highlight_html, score_bar_html
     import html
     st.markdown("**a. 글 넣기**")
-    st.warning("보고서 장르를 추가로 배웠어요. 다만 사람 보고서는 기관 보도자료·간행물·칼럼·기사 위주라서, 학생 실험보고서·과제는 아직 시험하지 않았어요. GPT·Gemini 보고서는 20편씩만 시험했고, AI 초안을 사람이 고친 글도 시험하지 않았어요. 결과는 참고만 해 주세요.")
+    st.warning("보고서와 수치가 많은 실험·논문 글까지 배웠어요. 다만 수치형 AI 글은 Claude가 쓴 것만 배웠고(GPT·Gemini 수치형은 시험 안 함), 학생 실험보고서·과제와 AI 초안을 사람이 고친 글도 시험하지 않았어요. 특히 사람이 쓴 AI·머신러닝 주제 보고서는 학습 데이터에 없어서, 주제 때문에 AI 쪽으로 기울 수 있어요. 결과는 참고만 해 주세요.")
     mode = st.radio("넣는 방법", ["붙여 넣기", "파일 올리기 (보고서 등)"], horizontal=True, label_visibility="collapsed")
     txt, fname = "", ""
     if mode == "붙여 넣기":
@@ -238,6 +238,6 @@ with tab_txt:
         b.metric("사람 글을 ‘AI일 가능성 높음’으로 잘못 본 비율 (에세이 / 논문 / 보고서)", f"{pct(TI['zones_human_essay']['ai'])} / {pct(TI['zones_human_paper']['ai'])}" + (f" / {pct(TI['zones_human_report']['ai'])}" if 'zones_human_report' in TI else ""))
         c.metric("AI 글을 ‘AI일 가능성 높음’으로 찾은 비율", pct(TI["zones_ai"]["ai"]))
         st.markdown("**어떻게 판단하나요?** 글을 1글자에서 4글자짜리 조각으로 나눠 어떤 조각이 얼마나 자주 나오는지 세고, 사람 글과 AI 글의 차이를 배운 분류기(로지스틱 회귀)로 점수를 매겨요.")
-        st.markdown("**무엇을 배웠나요?** 사람 글은 AI Hub 학생 에세이, 논문 본문, 보도자료·간행물·칼럼·기사·연설문이에요. AI 글은 GPT-4o·Qwen2-72B·Solar-mini·Llama 3.1-70B(KatFish 데이터), Claude가 여러 말투와 장르(에세이·논문 초록·보도자료·기사·보고서)로 쓴 글, GPT·Gemini 최신 모델이 쓴 보고서 각 20편이에요.")
+        st.markdown("**무엇을 배웠나요?** 사람 글은 AI Hub 학생 에세이, 논문 본문(수치가 많은 공학·자연과학 구간 포함), 보도자료·간행물·칼럼·기사·연설문이에요. AI 글은 GPT-4o·Qwen2-72B·Solar-mini·Llama 3.1-70B(KatFish 데이터), Claude가 여러 말투와 장르(에세이·논문 초록·보도자료·기사·보고서·수치가 많은 실험 결과)로 쓴 글, GPT·Gemini 최신 모델이 쓴 보고서 각 20편이에요.")
         st.markdown("**한계** " + " / ".join(TI["caveats"]) + ". 개인 과제로 만든 것이라 오판할 수 있으니 너무 몰입하지 않으셨으면 좋겠어요.")
         st.write("글과 올린 파일은 사이트에서 저장하지 않습니다. 판정만 하고 즉시 폐기하도록 설계되었습니다.")

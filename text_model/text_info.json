@@ -2,11 +2,12 @@
  "model": "char_wb 1-4gram TF-IDF (max 300k, sublinear) + LogisticRegression(C=10, balanced)",
  "score": "pipeline.decision_function([text]) ; 클수록 AI",
  "trained_on": {
-  "human": "AI Hub 024 학생 에세이(2019~2021) + 018 논문 본문(~2020) + 022 요약문·레포트 원문(2021 수집: 보도자료·간행물·칼럼·기사·연설)",
-  "ai": "KatFish(GPT-4o·Qwen2·Solar·Llama3.1) + Claude Opus 5.5(에세이 말투 5종·논문 초록·보도자료·기사·보고서) + GPT Astra(추론 높음) 보고서 20 + Gemini Neon(추론 보통) 보고서 20",
+  "human": "AI Hub 024 학생 에세이(2019~2021) + 018 논문 본문(~2020) + 022 요약문·레포트 원문(2021 수집: 보도자료·간행물·칼럼·기사·연설) + 018 논문 중 숫자 밀집 구간 1,981(공학·자연과학·의약학·농수해양학, 1995~2020)",
+  "ai": "KatFish(GPT-4o·Qwen2·Solar·Llama3.1) + Claude Opus 5.5(에세이 말투 5종·논문 초록·보도자료·기사·보고서) + GPT Astra(추론 높음) 보고서 20 + Gemini Neon(추론 보통) 보고서 20 + Claude Opus 5.5 숫자형 197(논문 결과 117·ML 실험 보고서 80, msgbatch_013qWxvRougvd89nTCSy59iN)",
   "counts": {
    "human": 5910,
    "human_report": 5400,
+   "human_paper_numeric": 1981,
    "human_paper": 1800,
    "claude_abstract": 600,
    "katfish": 590,
@@ -14,62 +15,65 @@
    "claude_plain": 454,
    "claude_report": 312,
    "claude_rewrite": 200,
+   "claude_numeric": 197,
    "claude_casual": 136,
    "claude_simple": 136,
    "gpt_report": 20,
    "gemini_report": 20
   }
  },
- "hi": -0.8055099271450118,
- "lo": -1.30478196883191,
+ "hi": -0.9513623027757966,
+ "lo": -1.2125171313272698,
  "thresholds_from": "5겹 주제 단위 교차검증 겹 밖 점수",
- "cv_auc": 0.9944,
+ "cv_auc": 0.995,
  "zones_human_essay": {
   "n": 5910,
-  "ai": 0.0076,
-  "hold": 0.0103,
-  "human": 0.9821
+  "ai": 0.011,
+  "hold": 0.0052,
+  "human": 0.9838
  },
  "zones_human_paper": {
   "n": 1800,
   "ai": 0.05,
-  "hold": 0.0439,
-  "human": 0.9061
+  "hold": 0.0217,
+  "human": 0.9283
  },
  "zones_ai": {
-  "n": 2922,
-  "ai": 0.923,
-  "hold": 0.0267,
-  "human": 0.0503
+  "n": 3119,
+  "ai": 0.9356,
+  "hold": 0.0144,
+  "human": 0.05
  },
  "per_group_ai_rate": {
-  "katfish": 0.8678,
-  "claude_student": 0.8789,
-  "claude_plain": 0.9097,
-  "claude_rewrite": 0.925,
+  "katfish": 0.8644,
+  "claude_student": 0.9097,
+  "claude_plain": 0.9229,
+  "claude_rewrite": 0.94,
   "claude_casual": 1.0,
-  "claude_simple": 0.9191,
-  "claude_abstract": 0.9783,
-  "claude_report": 0.9647,
+  "claude_simple": 0.9412,
+  "claude_abstract": 0.975,
+  "claude_report": 0.9679,
+  "claude_numeric": 1.0,
   "gpt_report": 1.0,
-  "gemini_report": 0.95
+  "gemini_report": 1.0
  },
  "min_chars_reliable": 300,
  "sklearn_version": "1.9.1",
  "caveats": [
   "학생 에세이·논문·보도자료·간행물·칼럼·기사·보고서 외 장르(블로그, 메신저, 소설 등)는 시험 안 함",
+  "숫자형 AI 글은 Claude 것만 있음 (GPT·Gemini 숫자형은 시험 안 함)",
   "GPT·Gemini 보고서는 각 20편뿐이라 수치가 흔들릴 수 있음",
   "AI 초안을 사람이 고친 글은 시험 안 함",
   "한국어 전용"
  ],
  "min_chars_note": "300자 미만은 '판단 보류' 권장. 300자로 잘랐을 때 AUC 0.967, AI 탐지 61%; 500자 0.985, 81%",
  "normalization": "불필요 (char_wb가 공백·줄바꿈을 단어 경계로만 씀). 그대로 넣으면 됨",
- "version": "v2 (보고서 장르 추가, 2026-12-06)",
+ "version": "v3 (숫자 많은 실험·논문 글 추가, 2026-12-07)",
  "zones_human_report": {
   "n": 5400,
-  "ai": 0.0033,
-  "hold": 0.0046,
-  "human": 0.992
+  "ai": 0.0059,
+  "hold": 0.003,
+  "human": 0.9911
  },
  "unseen_model_test": {
   "gpt_report": 1.0,
@@ -77,6 +81,8 @@
   "note": "GPT·Gemini를 학습에서 뺐을 때 탐지율 (각 20편)"
  },
  "checks": {
-  "heading_shortcut": "AI 보고서에서 소제목 줄을 지워도 AI 판정 100%, 사람 보고서에 번호 소제목을 붙여도 AI 판정 0% → 형식만 보고 판정하지 않음"
- }
+  "heading_shortcut": "AI 보고서에서 소제목 줄을 지워도 AI 판정 100%, 사람 보고서에 번호 소제목을 붙여도 AI 판정 0% → 형식만 보고 판정하지 않음",
+  "symbol_shortcut": "시험 글에서 ±, ~, =, <, %, × 등 기호를 지워도 Claude 숫자형 탐지 99.5%, 사람 숫자글 오탐 0.4% → 기호만 보고 판정하지 않음"
+ },
+ "v2_on_numeric": "v2 모델은 Claude 숫자형 글을 31.5%만 AI로 판정 (사람 숫자글 오탐 0.5%)"
 }
