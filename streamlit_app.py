@@ -208,15 +208,19 @@ with tab_txt:
         parts = chunks(body) if len(body) > 1200 else []
         ps = tm.decision_function(parts) if parts else []
         zs = [zone(v) if len(c) >= TI["min_chars_reliable"] else "hold" for v, c in zip(ps, parts)]
+        DOC_HI, DOC_LO = TI.get("doc_hi", 3.0), TI.get("doc_lo", 2.0); zw = None
         nai = zs.count("ai")
         mixed = False
         if not parts:
             main = sc; z = "hold" if short else zone(sc)
         else:
             # 모델은 300~1,000자 글로 배웠으니 부분 점수의 가운데 값을 주로 보고, 문서 전체 점수와 AI 부분 수를 함께 봄
-            main = float(np.median(ps)); zw, zm = zone(sc), zone(main); many = nai >= max(3, 0.2 * len(parts))
-            if zw == "ai" and (zm == "ai" or nai >= max(3, 0.5 * len(parts))): z = "ai"
-            elif zw == "human" and zm == "human" and not many: z = "human"
+            # 긴 글 전체 점수는 길이가 길수록 사람 글도 높게 나와서, 조각용 기준선 대신 따로 정한 기준(사람 ≤ +2.0, AI ≥ +3.0)을 씀
+            # (사람 글을 이어 붙인 1만·2만5천 자 문서 최대 +1.86, AI 문서 최소 +3.63 — 글 모델 검증 결과). 주 판정은 부분별 결과
+            main = float(np.median(ps)); zm = zone(main); many = nai >= max(2, 0.2 * len(parts))
+            zw = "ai" if sc >= DOC_HI else "human" if sc <= DOC_LO else "hold"
+            if zw != "human" and (zm == "ai" or (zw == "ai" and nai >= max(3, 0.5 * len(parts)))): z = "ai"
+            elif zm == "human" and not many and zw != "ai": z = "human"
             else: z = "hold"; mixed = many or zw == "ai"
         st.subheader(("전체 판정: " if parts else "") + ("AI로 보이는 부분이 섞여 있음" if mixed else TZONE[z][0]))
         # 1) 핵심 한 문장 + 숫자 하나: 이 판정이 틀릴 수 있는 정도
@@ -231,7 +235,7 @@ with tab_txt:
         if mixed:
             st.markdown(f"{len(parts)}부분 중 **{nai}부분**이 ‘AI일 가능성 높음’이에요. 일부를 AI로 썼거나 AI 글을 옮겨 왔을 수 있어요.")
             st.caption(f"사람이 쓴 글은 한 부분이 이렇게 나오는 경우(오탐률)가 100개 중 {rate(hum('ai')).replace('편', '개')}예요. "
-                       f"다만 같은 사람이 쓴 부분끼리는 비슷하게 나오는 경향이 있어서 이 숫자만으로 단정할 수는 없어요. 문서 전체를 한 번에 본 결과는 ‘{TZONE[zone(sc)][0]}’이에요.")
+                       f"다만 같은 사람이 쓴 부분끼리는 비슷하게 나오는 경향이 있어서 이 숫자만으로 단정할 수는 없어요. 문서 전체를 한 번에 본 결과는 ‘{TZONE[zw][0]}’이에요.")
         elif short:
             st.markdown(f"글이 {n:,}자로 너무 짧아요. {TI['min_chars_reliable']}자보다 짧은 글은 단서가 적어서, 점수와 상관없이 ‘판단 보류’로 보여 줘요. 300자 이상 넣어 주세요.")
         elif z == "ai":
@@ -248,7 +252,8 @@ with tab_txt:
         st.html(score_bar_html(main, lo, hi))
         if parts: st.caption("검은 막대는 부분별 점수의 가운데 값이에요.")
         if parts:
-            st.markdown(f"**문서 전체를 한 번에 본 결과** {TZONE[zone(sc)][0]} · **부분별** 🔴 {nai} · ⚪ {zs.count('hold')} · 🟢 {zs.count('human')}")
+            st.markdown(f"**문서 전체를 한 번에 본 결과** {TZONE[zw][0]} · **부분별** 🔴 {nai} · ⚪ {zs.count('hold')} · 🟢 {zs.count('human')}")
+            st.caption(f"문서 전체 점수 {sc:.2f}점. 긴 글은 사람이 써도 점수가 높게 나오는 편이라, 전체 점수는 따로 정한 기준(+{DOC_LO:.1f}점 이하 사람 쪽, +{DOC_HI:.1f}점 이상 AI 쪽)으로 봐요. 1만~2만5천 자 시험 문서 기준이고, 1천~1만 자 문서로는 아직 시험하지 않았어요. 주 판정은 부분별 결과예요.")
             if dropped: st.caption(f"표지(과목·학번 칸), 목차, 소제목, 참고문헌, URL처럼 글쓴이의 문장이 아닌 줄 {dropped}개는 빼고 판별했어요.")
         with st.expander("숫자 자세히 보기"):
             st.markdown(f"**시험 결과** 판별기가 배울 때 보지 않은 글로 시험했을 때, ‘{TZONE[z][0]}’이 나온 비율이에요.\n"
