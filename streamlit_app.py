@@ -143,7 +143,7 @@ with tab_txt:
     from text_explain import highlight_html, score_bar_html
     import html
     st.markdown("**a. 글 넣기**")
-    st.warning("보고서와 수치가 많은 실험·논문 글까지 배웠어요. 다만 수치형 AI 글은 Claude가 쓴 것만 배웠고(GPT·Gemini 수치형은 시험 안 함), 학생 실험보고서·과제와 AI 초안을 사람이 고친 글도 시험하지 않았어요. 특히 사람이 쓴 AI·머신러닝 주제 보고서는 학습 데이터에 없어서, 주제 때문에 AI 쪽으로 기울 수 있어요. 결과는 참고만 해 주세요.")
+    st.warning("에세이·논문·보고서·수치가 많은 실험 글·머신러닝 논문까지 배웠어요. 다만 블로그·메신저·소설 같은 장르, 학생 실험보고서·과제, AI 초안을 사람이 고친 글은 시험하지 않았어요. GPT·Gemini 보고서는 20편씩만 시험했어요. 결과는 참고만 해 주세요.")
     mode = st.radio("넣는 방법", ["붙여 넣기", "파일 올리기 (보고서 등)"], horizontal=True, label_visibility="collapsed")
     txt, fname = "", ""
     if mode == "붙여 넣기":
@@ -175,14 +175,24 @@ with tab_txt:
         # 긴 글은 학습 때 본 길이(300자에서 1,000자)를 넘으므로, 전체 판정은 부분 점수의 중앙값으로 냄
         main = float(np.median(ps)) if parts else sc
         z = "hold" if short else zone(main)
-        st.subheader(("전체 판정: " if parts else "") + TZONE[z][0])
+        zs = [zone(v) if len(c) >= TI["min_chars_reliable"] else "hold" for v, c in zip(ps, parts)]
+        nai = zs.count("ai")
+        # 긴 글에서 가운데 값은 AI가 아니어도, AI 쪽 부분이 많으면 '섞여 있음'으로 따로 알려 줌
+        mixed = bool(parts) and not short and z != "ai" and nai >= max(3, 0.2 * len(parts))
+        st.subheader(("전체 판정: " if parts else "") + ("AI로 보이는 부분이 섞여 있음" if mixed else TZONE[z][0]))
         # 1) 핵심 한 문장 + 숫자 하나: 이 판정이 틀릴 수 있는 정도
         E, P, A = TI["zones_human_essay"], TI["zones_human_paper"], TI["zones_ai"]
         Rp = TI.get("zones_human_report")
-        HG = [("학생 에세이", E), ("논문 본문", P)] + ([("보고서·보도자료·칼럼", Rp)] if Rp else [])
+        HG = [("학생 에세이", E), ("논문 본문", P)] + ([("보고서·보도자료·칼럼", Rp)] if Rp else []) \
+             + ([("수치가 많은 논문", TI["zones_human_numeric"])] if "zones_human_numeric" in TI else []) \
+             + ([("머신러닝 논문", TI["zones_human_ml"])] if "zones_human_ml" in TI else [])
         hum = lambda k: sum(g[k] * g["n"] for _, g in HG) / sum(g["n"] for _, g in HG)  # 사람 글 전체 비율
         rate = lambda v: "1편 미만" if v < 0.005 else f"{v*100:.0f}편 정도"
-        if short:
+        if mixed:
+            st.markdown(f"글을 {len(parts)}부분으로 나눠 보니 **{nai}부분**이 ‘AI일 가능성 높음’이에요. "
+                        f"사람이 쓴 글은 한 부분이 이렇게 나오는 경우가 100개 중 {rate(hum('ai')).replace('편', '개')}라, 이만큼 많으면 일부를 AI로 썼거나 AI가 쓴 글을 옮겨 왔을 가능성이 있어요. "
+                        "다만 같은 사람이 쓴 부분들은 서로 비슷하게 나오는 경향이 있어서, 이 숫자만으로 단정할 수는 없어요. 어느 부분인지는 아래 ‘부분별 결과’에서 볼 수 있어요.")
+        elif short:
             st.markdown(f"글이 {n:,}자로 너무 짧아요. {TI['min_chars_reliable']}자보다 짧은 글은 단서가 적어서, 점수와 상관없이 ‘판단 보류’로 보여 줘요. 300자 이상 넣어 주세요.")
         elif z == "ai":
             worst = max(HG, key=lambda x: x[1]["ai"])
@@ -190,7 +200,7 @@ with tab_txt:
                         + (f" (가장 잘 틀리는 {worst[0]}은 100편 중 {rate(worst[1]['ai'])})." if worst[1]["ai"] > 2 * hum("ai") else "."))
         elif z == "human":
             st.markdown(f"AI가 쓴 글인데도 이렇게 나오는 경우는 **100편 중 {rate(A['human'])}**예요. "
-                        "다만 판별기가 배우지 않은 장르(블로그·메신저·소설, 수치가 많은 실험 보고서)나 AI 초안을 사람이 고친 글은 이보다 자주 이렇게 나와요.")
+                        "다만 판별기가 배우지 않은 장르(블로그·메신저·소설)나 AI 초안을 사람이 고친 글은 이보다 자주 이렇게 나와요.")
         else:
             st.markdown(f"사람 글과 AI 글이 둘 다 받는 중간 점수예요 (사람 글 100편 중 {rate(hum('hold'))}, AI 글 100편 중 {rate(A['hold'])}가 여기 들어와요). 이 결과만으로는 어느 쪽인지 말하기 어려워요.")
         st.html(score_bar_html(main, lo, hi))
@@ -221,7 +231,6 @@ with tab_txt:
             st.caption("빨간 단어는 점수를 AI 쪽으로, 초록 단어는 사람 쪽으로 민 단어예요. 진할수록 많이 밀었어요. 단어에 마우스를 올리면 그 단어가 더한 점수가 보여요.")
         # 4) 긴 글: 부분별 결과
         if parts:
-            zs = [zone(v) if len(c) >= TI["min_chars_reliable"] else "hold" for v, c in zip(ps, parts)]
             cnt = {k: zs.count(k) for k in ("ai", "hold", "human")}
             st.markdown(f"**부분별 결과** 글을 약 800자씩 {len(parts)}부분으로 나눠 따로 판별했어요. "
                         f"🔴 AI일 가능성 높음 {cnt['ai']}부분 · ⚪ 판단 보류 {cnt['hold']}부분 · 🟢 사람일 가능성 높음 {cnt['human']}부분")
