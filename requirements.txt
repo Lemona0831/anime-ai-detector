@@ -8,3 +8,4 @@ joblib
 python-docx
 pypdf
 olefile
+tokenizers>=0.23

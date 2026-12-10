@@ -163,7 +163,7 @@ with tab_img:
         st.markdown(f"**기준선** 검증 세트 사람 그림의 조각 평균 점수 상위 5% 지점({T['hi']:.3f})이에요. AI 그림 하위 5% 지점이 이보다 높아서 두 선이 하나로 합쳐졌어요.")
         st.markdown("**히트맵** 조각마다 14×14 픽셀 칸 256개의 CLIP 중간 층 특징을 분류기의 ‘AI 방향’으로 투영하고, 9조각을 원래 자리에 붙였어요 (겹치는 곳은 평균).")
 
-# ---------------- 글 탭: 한국어 AI 글 탐지 (글자 TF-IDF + 로지스틱 회귀) ----------------
+# ---------------- 글 탭: 한국어 AI 글 탐지 (KLUE-RoBERTa int8 + 글자 TF-IDF 로지스틱 회귀, 하나라도 AI면 AI) ----------------
 TEXT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "text_model")
 def text_stamp():
     fs = [os.path.join(TEXT_DIR, f) for f in ("ko_text_detector.joblib", "text_info.json")]
@@ -180,6 +180,19 @@ def load_text(stamp=None):
 def get_explainer(stamp=None):
     from text_explain import Explainer
     return Explainer(load_text(stamp)[0])
+
+RB_DIR = os.path.join(TEXT_DIR, "roberta")
+def roberta_stamp():
+    fs = [os.path.join(RB_DIR, f) for f in ("parts.json", "roberta_info.json")]
+    return tuple((os.path.getmtime(f), os.path.getsize(f)) for f in fs)
+
+@st.cache_resource(show_spinner="RoBERTa 글 판별 모델을 불러오는 중이에요 (처음 한 번)")
+def load_roberta(stamp=None):
+    import sys, tempfile
+    if RB_DIR not in sys.path: sys.path.insert(0, RB_DIR)
+    from roberta_detector import RobertaDetector
+    try: return RobertaDetector(RB_DIR)
+    except OSError: return RobertaDetector(RB_DIR, out_dir=tempfile.gettempdir())  # 앱 폴더에 쓸 수 없을 때
 
 TZONE = {"ai": ("AI일 가능성 높음", "검증에 쓴 사람 글 대부분보다 점수가 높아요. AI가 썼거나 AI 글을 고쳐 쓴 글일 가능성이 커요."),
          "hold": ("판단 보류", "사람 글과 AI 글이 함께 몰려 있는 점수대이거나 글이 짧아요. 이 점수만 보고는 어느 쪽인지 말하기 어려워요."),
@@ -238,8 +251,6 @@ with tab_txt:
             if zw != "human" and (zm == "ai" or (zw == "ai" and nai >= max(3, 0.5 * len(parts)))): z = "ai"
             elif zm == "human" and not many and zw != "ai": z = "human"
             else: z = "hold"; mixed = many or zw == "ai"
-        st.subheader(("전체 판정: " if parts else "") + ("AI로 보이는 부분이 섞여 있음" if mixed else TZONE[z][0]))
-        # 1) 핵심 한 문장 + 숫자 하나: 이 판정이 틀릴 수 있는 정도
         E, P, A = TI["zones_human_essay"], TI["zones_human_paper"], TI["zones_ai"]
         Rp = TI.get("zones_human_report")
         HG = [("학생 에세이", E), ("논문 본문", P)] + ([("보고서·보도자료·칼럼", Rp)] if Rp else []) \
@@ -248,23 +259,51 @@ with tab_txt:
         HN = sum(g["n"] for _, g in HG)  # 시험한 사람 글 수
         hum = lambda k: sum(g[k] * g["n"] for _, g in HG) / sum(g["n"] for _, g in HG)  # 사람 글 전체 비율
         rate = lambda v: "1편 미만" if v < 0.005 else f"{v*100:.0f}편 정도"
-        if mixed:
-            st.markdown(f"{len(parts)}부분 중 **{nai}부분**이 ‘AI일 가능성 높음’이에요. 일부를 AI로 썼거나 AI 글을 옮겨 왔을 수 있어요.")
-            st.caption(f"사람이 쓴 글은 한 부분이 이렇게 나오는 경우(오탐률)가 100개 중 {rate(hum('ai')).replace('편', '개')}예요. "
-                       f"다만 같은 사람이 쓴 부분끼리는 비슷하게 나오는 경향이 있어서 이 숫자만으로 단정할 수는 없어요. 문서 전체를 한 번에 본 결과는 ‘{TZONE[zw][0]}’이에요.")
-        elif short:
+        # RoBERTa: 1,200자 이하는 한 번에, 더 길면 800자 부분마다 채점하고 평균을 문서 점수로 씀 (기준선 ±3)
+        with st.spinner("RoBERTa 모델로 읽는 중이에요"):
+            RD = load_roberta(roberta_stamp()); RI = RD.info
+            rr = RD.score_document(body, chunks)
+        zr = "hold" if short else rr["doc_zone"]; rsc = rr["doc_score"]
+        zt = z  # TF-IDF 판정 (위 규칙 그대로)
+        # 최종 판정: 둘 중 하나라도 AI면 AI, 둘 다 사람이면 사람, 나머지는 판단 보류
+        zc = "hold" if short else "ai" if "ai" in (zt, zr) else "human" if zt == zr == "human" else "hold"
+        CE = RI["combined_either_ai"]
+        CG = [(nm, CE[k]) for nm, k in (("학생 에세이", "zones_human_essay"), ("논문 본문", "zones_human_paper"), ("보고서·보도자료·칼럼", "zones_human_report"),
+                                        ("수치가 많은 논문", "zones_human_numeric"), ("머신러닝 논문", "zones_human_ml")) if k in CE]
+        CN = sum(g["n"] for _, g in CG); chum = lambda k: sum(g[k] * g["n"] for _, g in CG) / CN; CA = CE["zones_ai"]
+        st.subheader(("전체 판정: " if parts else "") + ("AI로 보이는 부분이 섞여 있음" if (zc == "hold" and mixed) else TZONE[zc][0]))
+        if short:
             st.markdown(f"글이 {n:,}자로 너무 짧아요. {TI['min_chars_reliable']}자보다 짧은 글은 단서가 적어서, 점수와 상관없이 ‘판단 보류’로 보여 줘요. 300자 이상 넣어 주세요.")
-        elif z == "ai":
-            worst = max(HG, key=lambda x: x[1]["ai"])
-            st.markdown(f"사람이 쓴 글인데도 이렇게 나오는 경우는 **100편 중 {rate(hum('ai'))}**예요"
-                        + (f" (가장 잘 틀리는 {worst[0]}은 100편 중 {rate(worst[1]['ai'])})." if worst[1]["ai"] > 2 * hum("ai") else "."))
-            st.caption(f"오탐률(사람 글을 AI로 잘못 본 비율) {hum('ai')*100:.1f}% · 사람 글 {HN:,}편 중 {round(hum('ai')*HN):,}편 · 5겹 교차검증에서 학습에 쓰지 않은 겹의 글로 잰 값이에요.")
-        elif z == "human":
-            st.markdown(f"AI가 쓴 글인데도 이렇게 나오는 경우는 **100편 중 {rate(A['human'])}**예요. "
+        elif zc == "ai":
+            who = "두 모델 모두" if zt == zr == "ai" else ("RoBERTa 모델이" if zr == "ai" else "글자 조각(TF-IDF) 모델이")
+            worst = max(CG, key=lambda x: x[1]["ai"])
+            st.markdown(f"{who} AI 쪽으로 봤어요. 둘 중 하나라도 AI로 보면 ‘AI일 가능성 높음’으로 알려 줘요. "
+                        f"사람이 쓴 글인데도 이렇게 나오는 경우는 **100편 중 {rate(chum('ai'))}**예요"
+                        + (f" (가장 잘 틀리는 {worst[0]}은 100편 중 {rate(worst[1]['ai'])})." if worst[1]["ai"] > 2 * chum("ai") else "."))
+            st.caption(f"오탐률(사람 글을 AI로 잘못 본 비율, 두 모델 합친 규칙) {chum('ai')*100:.1f}% · 사람 글 {CN:,}편 중 {round(chum('ai')*CN):,}편 · 5겹 교차검증에서 학습에 쓰지 않은 겹의 글로 잰 값이에요.")
+        elif zc == "human":
+            st.markdown(f"두 모델 모두 사람 쪽으로 봤어요. AI가 쓴 글인데도 이렇게 나오는 경우는 **100편 중 {rate(CA['human'])}**예요. "
                         "다만 판별기가 배우지 않은 장르(블로그·메신저·소설)나 AI 초안을 사람이 고친 글은 이보다 자주 이렇게 나와요.")
-            st.caption(f"미탐률(AI 글을 사람 쪽으로 놓친 비율) {A['human']*100:.1f}% · AI 글 {A['n']:,}편 중 {round(A['human']*A['n']):,}편 · 5겹 교차검증에서 학습에 쓰지 않은 겹의 글로 잰 값이에요.")
+            st.caption(f"미탐률(AI 글을 사람 쪽으로 놓친 비율, 두 모델 합친 규칙) {CA['human']*100:.1f}% · AI 글 {CA['n']:,}편 중 {round(CA['human']*CA['n']):,}편 · 5겹 교차검증에서 학습에 쓰지 않은 겹의 글로 잰 값이에요.")
+        elif mixed:
+            st.markdown(f"글자 조각 모델에서 {len(parts)}부분 중 **{nai}부분**이 ‘AI일 가능성 높음’이에요. 일부를 AI로 썼거나 AI 글을 옮겨 왔을 수 있어요.")
         else:
-            st.markdown(f"사람 글과 AI 글이 둘 다 받는 중간 점수예요 (교차검증에서 사람 글 {HN:,}편 중 {round(hum('hold')*HN):,}편({hum('hold')*100:.1f}%), AI 글 {A['n']:,}편 중 {round(A['hold']*A['n']):,}편({A['hold']*100:.1f}%)이 여기 들어왔어요). 이 결과만으로는 어느 쪽인지 말하기 어려워요.")
+            st.markdown("두 모델의 결과가 엇갈리거나 중간 점수라서, 이 결과만으로는 어느 쪽인지 말하기 어려워요.")
+        rparts = len(rr["parts"]) if len(body) > 1200 else 0
+        rz = rr["zones"]
+        m1, m2 = st.columns(2)
+        m1.markdown(f"**RoBERTa 모델** (문맥을 읽는 신경망)\n\n### {TZONE[zr][0]}")
+        m1.caption(f"점수 {rsc:+.2f}점{' (부분 점수 평균)' if rparts else ''} · {RI['lo']:+.0f}점 이하 사람 쪽, {RI['hi']:+.0f}점 초과 AI 쪽"
+                   + (f" · 부분별 🔴 {rz.count('ai')} ⚪ {rz.count('hold')} 🟢 {rz.count('human')}" if rparts else ""))
+        m2.markdown(f"**글자 조각(TF-IDF) 모델** (2~4글자 조각 빈도)\n\n### {('AI 부분 섞임' if (zt == 'hold' and mixed) else TZONE[zt][0])}")
+        m2.caption(f"점수 {main:+.2f}점{' (부분 점수 가운데 값)' if parts else ''} · {lo:.2f}점 이하 사람 쪽, {hi:.2f}점 초과 AI 쪽"
+                   + (f" · 부분별 🔴 {nai} ⚪ {zs.count('hold')} 🟢 {zs.count('human')}" if parts else ""))
+        st.caption("두 모델이 틀리는 글이 서로 달라서 함께 봐요. 사용자 실제 문서 시험에서 RoBERTa만으로는 GPT로 쓴 보고서를 사람 쪽으로 확신한 경우가 있었어요.")
+        if rparts:
+            with st.expander(f"RoBERTa 부분별 점수 ({rparts}부분, 약 800자씩)"):
+                mk = {"ai": "🔴", "hold": "⚪", "human": "🟢"}
+                st.markdown("".join(f"- {mk[zz]} {i}부분 · {v:+.2f}점 · {len(c):,}자\n" for i, (c, v, zz) in enumerate(zip(rr["parts"], rr["scores"], rz), 1)))
+        st.markdown("---\n**글자 조각(TF-IDF) 모델 자세히**")
         st.html(score_bar_html(main, lo, hi))
         if parts: st.caption("검은 막대는 부분별 점수의 가운데 값이에요.")
         if parts:
@@ -315,9 +354,26 @@ with tab_txt:
                 ("탐지율 (재현율)", f"{ZA['ai']*100:.1f}%", f"AI 글을 ‘AI일 가능성 높음’으로 찾은 비율 ({ZA['n']:,}편 중 {round(ZA['ai']*ZA['n']):,}편)", "AI 글 (KatFish·Claude·GPT·Gemini)")]
         rows += [(f"오탐률 · {nm}", f"{TI[k]['ai']*100:.1f}%", f"사람이 쓴 글({nm})을 ‘AI일 가능성 높음’으로 잘못 본 비율 ({TI[k]['n']:,}편 중 {round(TI[k]['ai']*TI[k]['n']):,}편)", "AI Hub 사람 글") for nm, k in HG2 if k in TI]
         rows += [("미탐률", f"{ZA['human']*100:.1f}%", f"AI 글을 ‘사람일 가능성 높음’으로 놓친 비율 ({ZA['n']:,}편 중 {round(ZA['human']*ZA['n']):,}편)", "AI 글")]
-        st.markdown("**성능 지표**")
+        RI0 = json.load(open(os.path.join(RB_DIR, "roberta_info.json"), encoding="utf-8")); CE0 = RI0["combined_either_ai"]
+        cvr = f"5겹 교차검증 (주제·원문 문서 단위 묶음, 학습에 안 쓴 겹의 글 {RI0['cv']['n']:,}편)"
+        st.markdown("**최종 판정 규칙** 두 모델 중 하나라도 ‘AI일 가능성 높음’이면 AI, 둘 다 ‘사람일 가능성 높음’이면 사람, 나머지는 판단 보류예요.")
+        rows_c = [("탐지율 (두 모델 합친 규칙)", f"{CE0['zones_ai']['ai']*100:.1f}%", f"AI 글을 ‘AI일 가능성 높음’으로 찾은 비율 ({CE0['zones_ai']['n']:,}편 중 {round(CE0['zones_ai']['ai']*CE0['zones_ai']['n']):,}편)", cvr)]
+        rows_c += [(f"오탐률 · {nm} (합친 규칙)", f"{CE0[k]['ai']*100:.1f}%", f"사람이 쓴 글({nm})을 AI로 잘못 본 비율 ({CE0[k]['n']:,}편 중 {round(CE0[k]['ai']*CE0[k]['n']):,}편)", "AI Hub 사람 글, " + cvr) for nm, k in HG2 if k in CE0]
+        rows_c += [("미탐률 (합친 규칙)", f"{CE0['zones_ai']['human']*100:.1f}%", f"AI 글을 ‘사람일 가능성 높음’으로 놓친 비율 ({CE0['zones_ai']['n']:,}편 중 {round(CE0['zones_ai']['human']*CE0['zones_ai']['n']):,}편)", cvr)]
+        st.html(metric_cards(rows_c))
+        st.caption("하나라도 AI면 AI로 보는 규칙이라, 한 모델만 쓸 때보다 AI 글을 더 많이 잡는 대신 사람 글을 AI로 잘못 보는 비율도 조금 높아요.")
+        RZ = RI0["zones_ai"]
+        rows_r = [("AUC (구별 능력)", f"{RI0['cv']['auc']:.4f}", "사람 글 1편과 AI 글 1편을 골랐을 때 AI 글에 더 높은 점수를 줄 확률. 1이 만점", cvr),
+                  ("탐지율", f"{RZ['ai']*100:.1f}%", f"AI 글을 ‘AI일 가능성 높음’으로 찾은 비율 ({RZ['n']:,}편 중 {round(RZ['ai']*RZ['n']):,}편)", cvr)]
+        rows_r += [(f"오탐률 · {nm}", f"{RI0[k]['ai']*100:.1f}%", f"사람이 쓴 글({nm})을 AI로 잘못 본 비율 ({RI0[k]['n']:,}편 중 {round(RI0[k]['ai']*RI0[k]['n']):,}편)", "AI Hub 사람 글") for nm, k in HG2 if k in RI0]
+        rows_r += [("미탐률", f"{RZ['human']*100:.1f}%", f"AI 글을 ‘사람일 가능성 높음’으로 놓친 비율 ({RZ['n']:,}편 중 {round(RZ['human']*RZ['n']):,}편)", cvr)]
+        st.markdown("**RoBERTa 모델 성능** (KLUE-RoBERTa 미세조정, int8 ONNX)")
+        st.html(metric_cards(rows_r))
+        st.caption(f"기준선: {RI0['lo']:+.0f}점 이하 사람 쪽, {RI0['hi']:+.0f}점 초과 AI 쪽. 1,200자보다 긴 글은 약 800자씩 나눠 채점하고 평균을 문서 점수로 써요. 점수가 ±9 근처로 몰리는 편이라 점수 크기를 확신도로 읽으면 안 돼요. "
+                   "같은 겹 밖 점수로 기준선을 정하고 쟀기 때문에 수치가 약간 좋게 나왔을 수 있어요. 사용자가 직접 넣은 실제 문서에서는 GPT로 쓴 보고서를 사람 쪽으로 본 경우가 있었어요.")
+        st.markdown("**글자 조각(TF-IDF) 모델 성능**")
         st.html(metric_cards(rows))
-        st.markdown("**어떻게 판단하나요?** 글을 1글자에서 4글자짜리 조각으로 나눠 어떤 조각이 얼마나 자주 나오는지 세고, 사람 글과 AI 글의 차이를 배운 분류기(로지스틱 회귀)로 점수를 매겨요.")
+        st.markdown("**어떻게 판단하나요?** 두 모델로 따로 판별해요. RoBERTa는 한국어로 미리 학습된 신경망(KLUE-RoBERTa)을 사람 글·AI 글로 추가 학습한 모델이라 문맥을 읽어요. 글자 조각 모델은 글을 1글자에서 4글자짜리 조각으로 나눠 어떤 조각이 얼마나 자주 나오는지 세고, 사람 글과 AI 글의 차이를 배운 분류기(로지스틱 회귀)로 점수를 매겨요.")
         st.markdown("**무엇을 배웠나요?** 사람 글은 AI Hub 학생 에세이, 논문 본문(수치가 많은 공학·자연과학 구간, 머신러닝 논문 포함), 보도자료·간행물·칼럼·기사·연설문이에요. AI 글은 GPT-4o·Qwen2-72B·Solar-mini·Llama 3.1-70B(KatFish 데이터), Claude가 여러 말투와 장르(에세이·논문 초록·보도자료·기사·보고서·수치가 많은 실험 결과)로 쓴 글, GPT·Gemini 최신 모델이 쓴 보고서 각 20편이에요.")
         st.markdown("**한계**\n" + "".join(f"- {c}\n" for c in TI["caveats"]) + "- 개인 과제로 만든 것이라 틀릴 수 있어요.")
         st.caption("넣은 글과 파일은 저장하지 않고, 판정 후 바로 버려요.")

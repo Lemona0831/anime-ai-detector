@@ -1,0 +1,17 @@
+{
+ "file": "model_int8.onnx",
+ "bytes": 111459905,
+ "sha256": "bc3f4f98636486fee73b9ddb5ba56a10c9700e43ce4cac3fa09a1697dc90f9d4",
+ "parts": [
+  {
+   "name": "model_int8.onnx.part0",
+   "bytes": 94999999,
+   "sha256": "4190ba4f4ef8ca3836f6b33c87f55ffff214304b0b86821df9ec8ae08b8a65b4"
+  },
+  {
+   "name": "model_int8.onnx.part1",
+   "bytes": 16459906,
+   "sha256": "fe59fb7cdfe82fac5427f6e132f5d5457f4285fbf2980145474c84ffbb911947"
+  }
+ ]
+}

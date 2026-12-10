@@ -1,3 +1,6 @@
 __pycache__/
 *.onnx
 web/index.html
+text_model/roberta/model_int8.onnx
+text_model/roberta/*.tmp
+__pycache__/
