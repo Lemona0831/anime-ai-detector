@@ -73,6 +73,22 @@ def metric_cards(rows):
                                f'<div style="font-size:12.5px;line-height:1.5;color:#6b7280;margin-top:6px">측정: {_h.escape(d)}</div></div>')
     return ('<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;font-family:inherit">'
             + "".join(card(*r) for r in rows) + "</div>")
+ZC = {"ai": ("#b91c1c", "#fef2f2"), "hold": ("#4b5563", "#f3f4f6"), "human": ("#15803d", "#f0fdf4")}
+def verdict_card(zone, title, sentence, metric="", sub=""):
+    """판정 카드: 색 띠 + 큰 판정 + 한 문장 + 지표 한 줄. sentence·metric은 <b>만 쓰는 HTML"""
+    c, bg = ZC[zone]
+    return (f'<div style="border-left:6px solid {c};background:{bg};border-radius:10px;padding:16px 18px;margin:8px 0 6px">'
+            + (f'<div style="font-size:13px;font-weight:600;color:#6b7280;margin-bottom:2px">{sub}</div>' if sub else "")
+            + f'<div style="font-size:26px;font-weight:800;color:{c};line-height:1.3">{title}</div>'
+            f'<div style="font-size:16px;line-height:1.65;color:#1f2937;margin-top:6px">{sentence}</div>'
+            + (f'<div style="font-size:13.5px;line-height:1.55;color:#4b5563;margin-top:8px">{metric}</div>' if metric else "") + "</div>")
+def model_card(name, what, zone, label, score_line):
+    c, bg = ZC[zone]
+    return (f'<div style="border:1px solid #e5e7eb;border-radius:10px;padding:12px 14px;height:100%">'
+            f'<div style="font-size:15px;font-weight:700;color:#111">{name}</div>'
+            f'<div style="font-size:12.5px;color:#6b7280;margin-bottom:8px">{what}</div>'
+            f'<span style="display:inline-block;padding:3px 10px;border-radius:999px;background:{bg};color:{c};font-weight:700;font-size:15px">{label}</span>'
+            f'<div style="font-size:13px;line-height:1.55;color:#4b5563;margin-top:8px">{score_line}</div></div>')
 per100 = lambda f: f"{f*100:.1f}" if f * 100 < 1 else f"{f*100:.0f}"  # 100개 중 몇 개
 
 st.title("AI 판별기")
@@ -105,19 +121,18 @@ with tab_img:
         z = "ai" if lg > hi else "human" if lg <= lo else "hold"
         H, A = T["test_human"], T["test_ai"]
         pa, ph = A[z], H[z]; post = pa / (pa + ph) if pa + ph > 0 else .5
-        st.subheader(ZONE[z][0])
         if z == "ai":
-            st.markdown(f"사람이 그린 그림인데도 이렇게 나오는 경우는 **100장 중 {H['ai']*100:.0f}장 정도**예요.")
-            st.caption(f"오탐률(사람 그림을 AI로 잘못 본 비율) {pct(H['ai'])} · 시험 세트 사람 그림 {H['n']:,}장 중 {round(H['ai']*H['n']):,}장 · 시험 세트는 학습에도 기준선을 정하는 데도 쓰지 않은 그림이에요.")
+            st.html(verdict_card(z, ZONE[z][0], f"사람이 그린 그림인데도 이렇게 나오는 경우는 <b>100장 중 {H['ai']*100:.0f}장 정도</b>예요.",
+                                 f"오탐률 {pct(H['ai'])} · 시험 세트 사람 그림 {H['n']:,}장 중 {round(H['ai']*H['n']):,}장 (학습·기준선에 안 쓴 그림)"))
         else:
-            st.markdown(f"AI 그림인데도 이렇게 나오는 경우는 **100장 중 {A['human']*100:.0f}장 정도**예요. "
-                        f"다만 판별기가 배우지 않은 생성기로 만든 그림은 훨씬 자주 이렇게 나와요 (NovelAI 그림은 {T['novelai']['n']}장 중 {round(T['novelai']['human']*T['novelai']['n'])}장).")
-            st.caption(f"미탐률(AI 그림을 사람 쪽으로 놓친 비율) {pct(A['human'])} · 시험 세트 AI 그림(SD·SDXL·FLUX) {A['n']:,}장 중 {round(A['human']*A['n']):,}장 · 시험 세트는 학습에도 기준선을 정하는 데도 쓰지 않은 그림이에요.")
+            st.html(verdict_card(z, ZONE[z][0], f"AI 그림인데도 이렇게 나오는 경우는 <b>100장 중 {A['human']*100:.0f}장 정도</b>예요. "
+                                 f"다만 배우지 않은 생성기 그림은 훨씬 자주 놓쳐요 (NovelAI {T['novelai']['n']}장 중 {round(T['novelai']['human']*T['novelai']['n'])}장).",
+                                 f"미탐률 {pct(A['human'])} · 시험 세트 AI 그림(SD·SDXL·FLUX) {A['n']:,}장 중 {round(A['human']*A['n']):,}장 (학습·기준선에 안 쓴 그림)"))
         st.html(score_bar_html(lg, lo, hi, -5.0, 5.0))
         c1, c2 = st.columns(2)
         c1.image(img, caption="판별기가 본 그림 (전체)", use_container_width=True)
         c2.image(heatmap(img, patches, boxes), caption="밝을수록 AI 쪽으로 본 곳", use_container_width=True)
-        st.caption(f"그림 전체를 가로·세로 3칸씩 조각 {len(tiles)}개로 나눠 각각 점수를 매기고, 그 평균으로 판정해요. 밝은 곳이 꼭 AI 흔적이라는 뜻은 아니에요.")
+        st.caption(f"그림을 3×3 조각 {len(tiles)}개로 나눠 점수를 매기고 평균으로 판정해요. 밝은 곳이 꼭 AI 흔적이라는 뜻은 아니에요.")
         with st.expander("숫자 자세히 보기"):
             st.markdown(f"**시험 결과** 판별기가 배울 때 보지 않은 그림으로 시험했을 때, ‘{ZONE[z][0]}’이 나온 비율이에요.\n"
                         + "".join(f"- {name}: {T[k]['n']:,}장 중 {round(T[k][z]*T[k]['n']):,}장 ({pct(T[k][z])})\n"
@@ -271,39 +286,38 @@ with tab_txt:
         CG = [(nm, CE[k]) for nm, k in (("학생 에세이", "zones_human_essay"), ("논문 본문", "zones_human_paper"), ("보고서·보도자료·칼럼", "zones_human_report"),
                                         ("수치가 많은 논문", "zones_human_numeric"), ("머신러닝 논문", "zones_human_ml")) if k in CE]
         CN = sum(g["n"] for _, g in CG); chum = lambda k: sum(g[k] * g["n"] for _, g in CG) / CN; CA = CE["zones_ai"]
-        st.subheader(("전체 판정: " if parts else "") + ("AI로 보이는 부분이 섞여 있음" if (zc == "hold" and mixed) else TZONE[zc][0]))
+        title = "AI로 보이는 부분이 섞여 있음" if (zc == "hold" and mixed) else TZONE[zc][0]
+        sub = "최종 판정 (두 모델 중 하나라도 AI면 AI)" if not short else "최종 판정"
         if short:
-            st.markdown(f"글이 {n:,}자로 너무 짧아요. {TI['min_chars_reliable']}자보다 짧은 글은 단서가 적어서, 점수와 상관없이 ‘판단 보류’로 보여 줘요. 300자 이상 넣어 주세요.")
+            st.html(verdict_card("hold", title, f"글이 {n:,}자로 너무 짧아요. {TI['min_chars_reliable']}자 이상 넣어 주세요.", "300자보다 짧은 글은 단서가 적어서 점수와 상관없이 ‘판단 보류’로 보여 줘요.", sub))
         elif zc == "ai":
-            who = "두 모델 모두" if zt == zr == "ai" else ("RoBERTa 모델이" if zr == "ai" else "글자 조각(TF-IDF) 모델이")
+            who = "두 모델 모두" if zt == zr == "ai" else ("RoBERTa 모델이" if zr == "ai" else "글자 조각 모델이")
             worst = max(CG, key=lambda x: x[1]["ai"])
-            st.markdown(f"{who} AI 쪽으로 봤어요. 둘 중 하나라도 AI로 보면 ‘AI일 가능성 높음’으로 알려 줘요. "
-                        f"사람이 쓴 글인데도 이렇게 나오는 경우는 **100편 중 {rate(chum('ai'))}**예요"
-                        + (f" (가장 잘 틀리는 {worst[0]}은 100편 중 {rate(worst[1]['ai'])})." if worst[1]["ai"] > 2 * chum("ai") else "."))
-            st.caption(f"오탐률(사람 글을 AI로 잘못 본 비율, 두 모델 합친 규칙) {chum('ai')*100:.1f}% · 사람 글 {CN:,}편 중 {round(chum('ai')*CN):,}편 · 5겹 교차검증에서 학습에 쓰지 않은 겹의 글로 잰 값이에요.")
+            st.html(verdict_card("ai", title, f"{who} AI 쪽으로 봤어요. 사람이 쓴 글인데도 이렇게 나오는 경우는 <b>100편 중 {rate(chum('ai'))}</b>예요"
+                                 + (f" (가장 잘 틀리는 {worst[0]}은 100편 중 {rate(worst[1]['ai'])})." if worst[1]["ai"] > 2 * chum("ai") else "."),
+                                 f"오탐률(두 모델 합친 규칙) {chum('ai')*100:.1f}% · 사람 글 {CN:,}편 중 {round(chum('ai')*CN):,}편 · 5겹 교차검증", sub))
         elif zc == "human":
-            st.markdown(f"두 모델 모두 사람 쪽으로 봤어요. AI가 쓴 글인데도 이렇게 나오는 경우는 **100편 중 {rate(CA['human'])}**예요. "
-                        "다만 판별기가 배우지 않은 장르(블로그·메신저·소설)나 AI 초안을 사람이 고친 글은 이보다 자주 이렇게 나와요.")
-            st.caption(f"미탐률(AI 글을 사람 쪽으로 놓친 비율, 두 모델 합친 규칙) {CA['human']*100:.1f}% · AI 글 {CA['n']:,}편 중 {round(CA['human']*CA['n']):,}편 · 5겹 교차검증에서 학습에 쓰지 않은 겹의 글로 잰 값이에요.")
+            st.html(verdict_card("human", title, f"두 모델 모두 사람 쪽으로 봤어요. AI 글인데도 이렇게 나오는 경우는 <b>100편 중 {rate(CA['human'])}</b>예요. 배우지 않은 장르나 사람이 고친 AI 글은 더 자주 놓쳐요.",
+                                 f"미탐률(두 모델 합친 규칙) {CA['human']*100:.1f}% · AI 글 {CA['n']:,}편 중 {round(CA['human']*CA['n']):,}편 · 5겹 교차검증", sub))
         elif mixed:
-            st.markdown(f"글자 조각 모델에서 {len(parts)}부분 중 **{nai}부분**이 ‘AI일 가능성 높음’이에요. 일부를 AI로 썼거나 AI 글을 옮겨 왔을 수 있어요.")
+            st.html(verdict_card("hold", title, f"글자 조각 모델에서 {len(parts)}부분 중 <b>{nai}부분</b>이 AI 쪽이에요. 일부를 AI로 썼거나 옮겨 왔을 수 있어요.", "", sub))
         else:
-            st.markdown("두 모델의 결과가 엇갈리거나 중간 점수라서, 이 결과만으로는 어느 쪽인지 말하기 어려워요.")
+            st.html(verdict_card("hold", title, "두 모델의 결과가 엇갈리거나 중간 점수라서, 어느 쪽인지 말하기 어려워요.", "", sub))
         rparts = len(rr["parts"]) if len(body) > 1200 else 0
         rz = rr["zones"]
+        cnt3 = lambda zz: f"<br>부분별 🔴 {zz.count('ai')} · ⚪ {zz.count('hold')} · 🟢 {zz.count('human')}"
         m1, m2 = st.columns(2)
-        m1.markdown(f"**RoBERTa 모델** (문맥을 읽는 신경망)\n\n### {TZONE[zr][0]}")
-        m1.caption(f"점수 {rsc:+.2f}점{' (부분 점수 평균)' if rparts else ''} · {RI['lo']:+.0f}점 이하 사람 쪽, {RI['hi']:+.0f}점 초과 AI 쪽"
-                   + (f" · 부분별 🔴 {rz.count('ai')} ⚪ {rz.count('hold')} 🟢 {rz.count('human')}" if rparts else ""))
-        m2.markdown(f"**글자 조각(TF-IDF) 모델** (2~4글자 조각 빈도)\n\n### {('AI 부분 섞임' if (zt == 'hold' and mixed) else TZONE[zt][0])}")
-        m2.caption(f"점수 {main:+.2f}점{' (부분 점수 가운데 값)' if parts else ''} · {lo:.2f}점 이하 사람 쪽, {hi:.2f}점 초과 AI 쪽"
-                   + (f" · 부분별 🔴 {nai} ⚪ {zs.count('hold')} 🟢 {zs.count('human')}" if parts else ""))
-        st.caption("두 모델이 틀리는 글이 서로 달라서 함께 봐요. 사용자 실제 문서 시험에서 RoBERTa만으로는 GPT로 쓴 보고서를 사람 쪽으로 확신한 경우가 있었어요.")
+        m1.html(model_card("RoBERTa 모델", "문맥을 읽는 신경망", zr, TZONE[zr][0],
+                           f"점수 <b>{rsc:+.2f}</b>{' (부분 평균)' if rparts else ''} · 기준 {RI['hi']:+.0f} 초과면 AI, {RI['lo']:+.0f} 이하면 사람" + (cnt3(rz) if rparts else "")))
+        zt_lab = "AI 부분 섞임" if (zt == "hold" and mixed) else TZONE[zt][0]
+        m2.html(model_card("글자 조각(TF-IDF) 모델", "2~4글자 조각이 나오는 빈도", zt, zt_lab,
+                           f"점수 <b>{main:+.2f}</b>{' (부분 가운데 값)' if parts else ''} · 기준 {hi:.2f} 초과면 AI, {lo:.2f} 이하면 사람" + (cnt3(zs) if parts else "")))
+        st.caption("두 모델은 틀리는 글이 서로 달라서 함께 봐요. 점수 크기는 확신도가 아니에요.")
         if rparts:
             with st.expander(f"RoBERTa 부분별 점수 ({rparts}부분, 약 800자씩)"):
                 mk = {"ai": "🔴", "hold": "⚪", "human": "🟢"}
                 st.markdown("".join(f"- {mk[zz]} {i}부분 · {v:+.2f}점 · {len(c):,}자\n" for i, (c, v, zz) in enumerate(zip(rr["parts"], rr["scores"], rz), 1)))
-        st.markdown("---\n**글자 조각(TF-IDF) 모델 자세히**")
+        st.markdown("#### 근거 보기 (글자 조각 모델)")
         st.html(score_bar_html(main, lo, hi))
         if parts: st.caption("검은 막대는 부분별 점수의 가운데 값이에요.")
         if parts:
@@ -319,7 +333,7 @@ with tab_txt:
                         f"{lo:.2f}점 이하는 ‘사람일 가능성 높음’, {hi:.2f}점 초과는 ‘AI일 가능성 높음’, 그 사이는 ‘판단 보류’예요. "
                         f"이 두 선은 AI 글 100편 중 95편이 {lo:.2f}점 위에, 사람 글(에세이·논문·보고서 각각) 100편 중 95편 이상이 {hi:.2f}점 아래에 오도록 그었어요. 기준선은 5겹 교차검증에서 학습에 쓰지 않은 겹의 점수로 정했어요.")
         # 3) 근거: 어떤 표현이 점수를 밀었나
-        st.markdown("**근거: 어떤 표현이 점수를 움직였나요?**")
+        st.markdown("**어떤 표현이 점수를 움직였나요?**")
         target = parts[int(np.argsort(ps)[len(ps)//2])] if parts else txt
         r = EX.explain(target)
         if parts: st.caption("긴 글이라 점수가 중앙값인 부분을 예로 보여 줘요. 다른 부분은 아래 ‘부분별 결과’에서 열어 볼 수 있어요.")
@@ -330,7 +344,7 @@ with tab_txt:
         c2.markdown("🟢 **사람 쪽으로 민 표현**")
         c2.html("".join(chip(g, "#dcfce7") for g, _ in r["human"]) or "없음")
         st.caption("학습한 글에서 AI 글에 더 자주 나온 글자 조각이 빨강, 사람 글에 더 자주 나온 조각이 초록이에요. 이 표현 자체가 ‘AI 말투’라는 뜻이 아니라, 많이 쓰이면 점수가 그쪽으로 움직였다는 뜻이에요.")
-        with st.expander("글에 색으로 표시해 보기", expanded=not parts):
+        with st.expander("글에 색으로 표시해 보기", expanded=False):
             st.html(highlight_html(target, r["words"]))
             st.caption("빨간 단어는 점수를 AI 쪽으로, 초록 단어는 사람 쪽으로 민 단어예요. 진할수록 많이 밀었어요. 단어에 마우스를 올리면 그 단어가 더한 점수가 보여요.")
         # 4) 긴 글: 부분별 결과
